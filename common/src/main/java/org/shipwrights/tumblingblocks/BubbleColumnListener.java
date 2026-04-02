@@ -1,6 +1,7 @@
 package org.shipwrights.tumblingblocks;
 
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.valkyrienskies.core.api.ships.PhysShip;
 import org.valkyrienskies.core.api.ships.ShipPhysicsListener;
 import org.valkyrienskies.core.api.world.PhysLevel;
@@ -22,8 +23,12 @@ public class BubbleColumnListener implements ShipPhysicsListener {
 
     public final AtomicInteger state = new AtomicInteger(0);
 
-    /** Incremented every physics tick. Used to measure actual physics-simulated time. */
-    public final java.util.concurrent.atomic.AtomicLong physicsTicks = new java.util.concurrent.atomic.AtomicLong(0);
+    /** Incremented every physics tick. Written by physics thread, read by game thread. */
+    public volatile long physicsTicks;
+
+    private static final Vector3dc ORIGIN = new Vector3d();
+    private final Vector3d bubbleForce = new Vector3d();
+    private final Vector3d waterForce  = new Vector3d();
 
     // Water flow direction in world space, set each game tick from FluidState.getFlow().
     // Magnitude is 0–1; (0,0) means not in flowing water.
@@ -46,40 +51,27 @@ public class BubbleColumnListener implements ShipPhysicsListener {
 
     @Override
     public void physTick(PhysShip physShip, PhysLevel physLevel) {
-        physicsTicks.incrementAndGet();
+        physicsTicks++;
         double mass = physShip.getMass();
 
-        // Bubble column vertical force
         int s = state.get();
         if (s != 0) {
             double targetVel = (s > 0) ? TARGET_UP : TARGET_DOWN;
             double velY  = physShip.getVelocity().y();
-            double error = targetVel - velY;
-
-            double netAccel = GAIN * error;
-            if (netAccel > MAX_ACCEL)  netAccel = MAX_ACCEL;
-            if (netAccel < -MAX_DECEL) netAccel = -MAX_DECEL;
-
+            double netAccel = Math.max(-MAX_DECEL, Math.min(MAX_ACCEL, GAIN * (targetVel - velY)));
             physShip.applyWorldForceToBodyPos(
-                new Vector3d(0.0, mass * (GRAVITY + netAccel), 0.0), new Vector3d());
+                bubbleForce.set(0.0, mass * (GRAVITY + netAccel), 0.0), ORIGIN);
         }
 
-        // Flowing water horizontal force
         float wx = waterFlowX;
         float wz = waterFlowZ;
         if (wx != 0.0f || wz != 0.0f) {
             double velX = physShip.getVelocity().x();
             double velZ = physShip.getVelocity().z();
-
-            double accelX = WATER_GAIN * (wx * WATER_TARGET_SPEED - velX);
-            double accelZ = WATER_GAIN * (wz * WATER_TARGET_SPEED - velZ);
-            if (accelX >  WATER_MAX_ACCEL) accelX =  WATER_MAX_ACCEL;
-            if (accelX < -WATER_MAX_ACCEL) accelX = -WATER_MAX_ACCEL;
-            if (accelZ >  WATER_MAX_ACCEL) accelZ =  WATER_MAX_ACCEL;
-            if (accelZ < -WATER_MAX_ACCEL) accelZ = -WATER_MAX_ACCEL;
-
+            double accelX = Math.max(-WATER_MAX_ACCEL, Math.min(WATER_MAX_ACCEL, WATER_GAIN * (wx * WATER_TARGET_SPEED - velX)));
+            double accelZ = Math.max(-WATER_MAX_ACCEL, Math.min(WATER_MAX_ACCEL, WATER_GAIN * (wz * WATER_TARGET_SPEED - velZ)));
             physShip.applyWorldForceToBodyPos(
-                new Vector3d(mass * accelX, 0.0, mass * accelZ), new Vector3d());
+                waterForce.set(mass * accelX, 0.0, mass * accelZ), ORIGIN);
         }
     }
 }

@@ -25,7 +25,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.joml.Vector3d;
-import net.minecraft.world.phys.Vec3;
+import org.shipwrights.tumblingblocks.TumblingPhysicsUtils;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -41,16 +41,6 @@ import org.valkyrienskies.mod.common.BlockStateInfo;
 import org.valkyrienskies.mod.common.VSGameUtilsKt;
 import org.valkyrienskies.mod.common.ValkyrienSkiesMod;
 import org.valkyrienskies.mod.common.config.VSGameConfig;
-import net.minecraft.tags.FluidTags;
-import net.minecraft.world.level.block.BubbleColumnBlock;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.material.FluidState;
-
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
-import net.minecraft.client.Minecraft;
-import org.valkyrienskies.core.internal.world.VsiClientShipWorld;
-import org.valkyrienskies.mod.common.IShipObjectWorldClientProvider;
 
 import javax.annotation.Nullable;
 
@@ -209,8 +199,8 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         this.setPos(pos.x(), pos.y() - tumblingBlocks$boxHalfY, pos.z());
 
         // Tell the physics-thread listener whether we're in a bubble column or flowing water this tick.
-        tumblingBlocks$updateBubbleColumnState((ServerLevel) this.level());
-        tumblingBlocks$updateWaterFlowState((ServerLevel) this.level());
+        TumblingPhysicsUtils.updateBubbleColumnState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
+        TumblingPhysicsUtils.updateWaterFlowState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
 
         // Apply block-inside side effects (fire from magma, portal detection, etc.) but
         // suppress velocity forwarding — bubble column force is handled by the listener.
@@ -242,9 +232,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             this.entityData.set(ROTATION_Z_ACCESSOR, (float) q.z());
         }
 
-        long physicsTicks = tumblingBlocks$bubbleListener != null
-            ? tumblingBlocks$bubbleListener.physicsTicks.get() : 0L;
-        if (tumblingBlocks$stationaryTicks >= 10 || physicsTicks > SETTLE_PHYSICS_TICKS) {
+        if (tumblingBlocks$stationaryTicks >= 10 || tumblingBlocks$bubbleListener.physicsTicks > SETTLE_PHYSICS_TICKS) {
             tumblingBlocks$landOrDiscard((ServerLevel) this.level());
         }
 
@@ -269,7 +257,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         // Primary path: VS2 sends UDP_PHYS_ENTITY_TRANSFORM every other physics frame.
         // FallingBlockEntity's updateInterval=20 means vanilla packets only arrive once
         // per second; the VS2 client render transform is far more current.
-        var vsTransform = tumblingBlocks$getClientTransform();
+        var vsTransform = TumblingPhysicsUtils.getClientRenderTransform(tumblingBlocks$getPhysicsShipId());
         if (vsTransform != null) {
             var pos = vsTransform.getPosition();
             tumblingBlocks$ownSetPos = true;
@@ -300,43 +288,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         }
     }
 
-    /** Stripped on the server by the fabric/forge transformer — only safe to call client-side. */
-    @Environment(EnvType.CLIENT)
-    @Unique
-    @Nullable
-    private org.valkyrienskies.core.api.ships.properties.ShipTransform tumblingBlocks$getClientTransform() {
-        long id = tumblingBlocks$getPhysicsShipId();
-        if (id == -1L) return null;
-        VsiClientShipWorld cw = ((IShipObjectWorldClientProvider) Minecraft.getInstance()).getShipObjectWorld();
-        if (cw == null) return null;
-        return cw.getPhysEntityClientRenderTransform(id);
-    }
-
-    @Unique
-    private void tumblingBlocks$updateBubbleColumnState(ServerLevel level) {
-        if (tumblingBlocks$bubbleListener == null) return;
-        BlockState state = level.getBlockState(this.blockPosition());
-        if (!state.is(Blocks.BUBBLE_COLUMN)) {
-            tumblingBlocks$bubbleListener.state.set(0);
-        } else {
-            tumblingBlocks$bubbleListener.state.set(
-                state.getValue(BubbleColumnBlock.DRAG_DOWN) ? -1 : 1);
-        }
-    }
-
-    @Unique
-    private void tumblingBlocks$updateWaterFlowState(ServerLevel level) {
-        if (tumblingBlocks$bubbleListener == null) return;
-        FluidState fluid = level.getFluidState(this.blockPosition());
-        if (fluid.is(FluidTags.WATER)) {
-            net.minecraft.world.phys.Vec3 flow = fluid.getFlow(level, this.blockPosition());
-            tumblingBlocks$bubbleListener.waterFlowX = (float) flow.x;
-            tumblingBlocks$bubbleListener.waterFlowZ = (float) flow.z;
-        } else {
-            tumblingBlocks$bubbleListener.waterFlowX = 0.0f;
-            tumblingBlocks$bubbleListener.waterFlowZ = 0.0f;
-        }
-    }
 
     @Override
     public void tumblingBlocks$onVanillaSetDeltaMovement(double x, double y, double z) {
