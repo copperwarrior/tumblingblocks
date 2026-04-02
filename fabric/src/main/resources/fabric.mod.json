@@ -26,8 +26,7 @@
     ],
   },
   "mixins": [
-    "tumblingblocks-common.mixins.json",
-    "tumblingblocks.mixins.json"
+    "tumblingblocks-common.mixins.json"
   ],
   "depends": {
     "minecraft": "${minecraft_version}",

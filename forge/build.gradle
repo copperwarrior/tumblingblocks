@@ -16,7 +16,6 @@ loom {
 
     forge {
         convertAccessWideners = true
-        mixinConfig "tumblingblocks.mixins.json"
         mixinConfig "tumblingblocks-common.mixins.json"
         extraAccessWideners.add loom.accessWidenerPath.get().asFile.name
     }

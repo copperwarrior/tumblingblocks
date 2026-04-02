@@ -12,10 +12,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ConcretePowderBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
@@ -75,6 +77,12 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
 
     @Shadow public int time;
     @Shadow private BlockState blockState;
+    @Shadow @Nullable private CompoundTag blockData;
+    @Shadow private boolean cancelDrop;
+    @Shadow private boolean dropItem;
+    @Shadow public boolean hurtEntities;
+    @Shadow public float fallDamageAmount;
+    @Shadow public int fallDamageMax;
 
     @Unique @Nullable private PhysicsEntityData  tumblingBlocks$physicsEntityData   = null;
     @Unique @Nullable private PhysicsEntityServer tumblingBlocks$physicsEntityServer = null;
@@ -256,17 +264,24 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         if (speed < 1.0f) return;
         Entity self = this;
 
-        if (blockState.is(BlockTags.ANVIL)) {
-            float damage = Math.min(speed * 0.5f * TumblingBlocksConfig.anvilDamageScalar, 40.0f);
-            for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
-                entity.hurt(level.damageSources().anvil(self), damage);
-            }
-        } else if (blockState.is(Blocks.POINTED_DRIPSTONE)) {
+        if (blockState.is(Blocks.POINTED_DRIPSTONE)) {
+            // Dripstone bypasses hurtEntities in vanilla; always applies stalactite damage.
             float damage = Math.min(speed, 40.0f);
             for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
                 if (!entity.isIgnoringBlockTriggers()) {
                     entity.hurt(level.damageSources().fallingStalactite(self), damage);
                 }
+            }
+        } else if (hurtEntities) {
+            // Respect vanilla's per-entity fallDamageAmount/fallDamageMax (set for anvils, custom summons, etc.)
+            // Use the anvil damage source for anvil blocks; generic fallingBlock for everything else.
+            var source = blockState.is(BlockTags.ANVIL)
+                ? level.damageSources().anvil(self)
+                : level.damageSources().fallingBlock(self);
+            float scalar = blockState.is(BlockTags.ANVIL) ? TumblingBlocksConfig.anvilDamageScalar : 1.0f;
+            float damage = Math.min(speed * fallDamageAmount * scalar, fallDamageMax);
+            for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
+                entity.hurt(source, damage);
             }
         } else if (TumblingBlocksConfig.fallingBlockDamageEnabled) {
             // Scale by mass relative to the VS2 default (100 kg) so heavier blocks hit harder.
@@ -429,6 +444,11 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
 
     @Unique
     private void tumblingBlocks$landOrDiscard(ServerLevel level) {
+        if (cancelDrop) {
+            this.discard();
+            return;
+        }
+
         Vector3d entityCenter = new Vector3d(this.getX(), this.getY() + tumblingBlocks$boxHalfY, this.getZ());
         BlockPos physicsCenter = BlockPos.containing(entityCenter.x, entityCenter.y, entityCenter.z);
 
@@ -491,7 +511,16 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
 
         if (bestPos != null) {
             level.setBlock(bestPos, blockState, 3);
-        } else {
+            if (blockData != null) {
+                BlockEntity be = level.getBlockEntity(bestPos);
+                if (be != null) {
+                    blockData.putInt("x", bestPos.getX());
+                    blockData.putInt("y", bestPos.getY());
+                    blockData.putInt("z", bestPos.getZ());
+                    be.load(blockData);
+                }
+            }
+        } else if (dropItem) {
             this.spawnAtLocation(new ItemStack(blockState.getBlock().asItem()));
         }
         this.discard();
