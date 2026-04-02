@@ -20,6 +20,8 @@ public final class TumblingBlocksConfig {
     public static float anvilDamageScalar = 0.5f;
     /** When false, primed TNT uses vanilla movement instead of VS2 physics. */
     public static boolean tntPhysicsEnabled = true;
+    /** When true, all falling blocks deal damage proportional to their mass and speed. */
+    public static boolean fallingBlockDamageEnabled = false;
 
     private TumblingBlocksConfig() {}
 
@@ -29,7 +31,8 @@ public final class TumblingBlocksConfig {
             try {
                 JsonObject obj = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
                 if (obj.has("anvilDamageScalar")) anvilDamageScalar = obj.get("anvilDamageScalar").getAsFloat();
-                if (obj.has("tntPhysicsEnabled"))  tntPhysicsEnabled  = obj.get("tntPhysicsEnabled").getAsBoolean();
+                if (obj.has("tntPhysicsEnabled"))       tntPhysicsEnabled       = obj.get("tntPhysicsEnabled").getAsBoolean();
+            if (obj.has("fallingBlockDamageEnabled")) fallingBlockDamageEnabled = obj.get("fallingBlockDamageEnabled").getAsBoolean();
             } catch (Exception e) {
                 LOGGER.warn("Failed to read config, using defaults: {}", e.getMessage());
             }
@@ -43,6 +46,7 @@ public final class TumblingBlocksConfig {
             JsonObject obj = new JsonObject();
             obj.addProperty("anvilDamageScalar", anvilDamageScalar);
             obj.addProperty("tntPhysicsEnabled", tntPhysicsEnabled);
+            obj.addProperty("fallingBlockDamageEnabled", fallingBlockDamageEnabled);
             Files.writeString(file, GSON.toJson(obj));
         } catch (Exception e) {
             LOGGER.warn("Failed to write config: {}", e.getMessage());

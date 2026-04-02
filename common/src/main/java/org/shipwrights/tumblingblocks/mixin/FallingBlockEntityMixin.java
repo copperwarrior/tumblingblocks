@@ -268,6 +268,12 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
                     entity.hurt(level.damageSources().fallingStalactite(self), damage);
                 }
             }
+        } else if (TumblingBlocksConfig.fallingBlockDamageEnabled) {
+            // Scale by mass relative to the VS2 default (100 kg) so heavier blocks hit harder.
+            float damage = Math.min((float) (tumblingBlocks$mass / 100.0 * speed * 0.5), 40.0f);
+            for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
+                entity.hurt(level.damageSources().fallingBlock(self), damage);
+            }
         }
     }
 
