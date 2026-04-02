@@ -195,6 +195,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         if (this.time == 0) return;
 
         if (this.level().isClientSide()) {
+            // Time is not synced to client so for when mods use client time, they will not match if physics speed changes. Too bad!
             // baseTick() is never called when we cancel, so xo/yo/zo would stall and the renderer would stop interpolating.
             this.xo = this.getX();
             this.yo = this.getY();
