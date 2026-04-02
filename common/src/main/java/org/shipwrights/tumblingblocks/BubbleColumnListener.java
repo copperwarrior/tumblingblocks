@@ -9,15 +9,12 @@ import org.valkyrienskies.core.api.world.PhysLevel;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Physics-thread listener for bubble column and flowing water forces.
- *
  * Bubble column state: 0 = inactive, 1 = upward column, -1 = downward column.
- * Water flow: waterFlowX/Z — flow direction from FluidState.getFlow(), (0,0) when not in water.
- * All fields are set from the game thread and read from the physics thread.
+ * Fields are written by the game thread and read by the physics thread.
  *
- * Uses a proportional force controller for both:
- *   Bubble column: F_y = mass * (g + clamp(k * (V_target - V_y), ...))
- *   Water flow:    F_xz = mass * clamp(k * (V_target_xz - V_xz), ...)
+ * Proportional force controller:
+ *   Bubble: F_y = mass * (g + clamp(k * (V_target - V_y), ...))
+ *   Water:  F_xz = mass * clamp(k * (V_target_xz - V_xz), ...)
  */
 public class BubbleColumnListener implements ShipPhysicsListener {
 

@@ -45,8 +45,6 @@ import org.valkyrienskies.mod.common.config.VSGameConfig;
 import javax.annotation.Nullable;
 
 /**
- * Converts FallingBlockEntity to use VS2 physics directly.
- *
  * The first vanilla tick still runs (time == 0) so the source block is removed from the world.
  */
 @Mixin(FallingBlockEntity.class)
@@ -59,7 +57,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     private static final EntityDataAccessor<String> SHIP_ID_ACCESSOR =
         SynchedEntityData.defineId(FallingBlockEntity.class, EntityDataSerializers.STRING);
 
-    // Rotation quaternion XYZ synced to client; W is reconstructed from the unit constraint.
     @Unique
     private static final EntityDataAccessor<Float> ROTATION_X_ACCESSOR =
         SynchedEntityData.defineId(FallingBlockEntity.class, EntityDataSerializers.FLOAT);
@@ -78,8 +75,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     @Unique @Nullable private PhysicsEntityData  tumblingBlocks$physicsEntityData   = null;
     @Unique @Nullable private PhysicsEntityServer tumblingBlocks$physicsEntityServer = null;
 
-    // 30 s × 60 physics-ticks/s (VS2 default). The counter advances via the physics listener
-    // on every real physics tick, so lag or config changes are reflected automatically.
+    // 30s × 60 Hz. Advances via physTick so lag and config changes are reflected automatically.
     private static final long SETTLE_PHYSICS_TICKS = 1800L;
     @Unique private int    tumblingBlocks$stationaryTicks  = 0;
     @Unique private double tumblingBlocks$lastX            = Double.NaN;
@@ -103,7 +99,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     // the entity AABB spanning multiple block positions.
     @Unique private boolean            tumblingBlocks$suppressVelocityForce = false;
 
-    // Physics-thread listener for bubble column forces. Created once in createPhysicsEntity.
     @Unique @Nullable private BubbleColumnListener tumblingBlocks$bubbleListener = null;
 
     public FallingBlockEntityMixin(EntityType<?> type, Level level) {
@@ -198,7 +193,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         var pos = transform.getPosition();
         this.setPos(pos.x(), pos.y() - tumblingBlocks$boxHalfY, pos.z());
 
-        // Tell the physics-thread listener whether we're in a bubble column or flowing water this tick.
         TumblingPhysicsUtils.updateBubbleColumnState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
         TumblingPhysicsUtils.updateWaterFlowState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
 
@@ -291,7 +285,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
 
     @Override
     public void tumblingBlocks$onVanillaSetDeltaMovement(double x, double y, double z) {
-        // Suppress forces from tryCheckInsideBlocks — handled manually via applyBubbleColumnForce.
         if (tumblingBlocks$suppressVelocityForce) return;
 
         double dx = x - tumblingBlocks$phantomDx;
@@ -307,9 +300,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         if (dx*dx + dy*dy + dz*dz < 0.003) return;
         if (tumblingBlocks$physicsEntityServer == null) return;
 
-        // Convert blocks/tick → blocks/second (×20) and add to VS2 linear velocity.
-        // Replicate what teleportPhysicsEntity does: increment shipTeleportId so the next
-        // physics frame doesn't overwrite the velocity we're about to set.
+        // Increment shipTeleportId so the next physics frame doesn't overwrite this velocity.
         org.joml.Vector3dc vel = tumblingBlocks$physicsEntityServer.getLinearVelocity();
         tumblingBlocks$physicsEntityServer.setLinearVelocity(
             new Vector3d(vel.x() + dx * 20.0, vel.y() + dy * 20.0, vel.z() + dz * 20.0));
@@ -407,7 +398,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
 
     @Unique
     private void tumblingBlocks$landOrDiscard(ServerLevel level) {
-        // physicsCenter is the block that contains the entity; entityCenter is its exact world-space position.
         Vector3d entityCenter = new Vector3d(this.getX(), this.getY() + tumblingBlocks$boxHalfY, this.getZ());
         BlockPos physicsCenter = BlockPos.containing(entityCenter.x, entityCenter.y, entityCenter.z);
 
@@ -415,7 +405,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         List<Ship> nearbyShips = new ArrayList<>();
         for (Ship s : VSGameUtilsKt.getShipsIntersecting(level, inflated)) nearbyShips.add(s);
 
-        // Candidates are (position, owner): owner==null means world-space; owner!=null means ship-local coords on that ship.
         List<BlockPos> positions = new ArrayList<>(27 * (1 + nearbyShips.size()));
         List<Ship>     owners    = new ArrayList<>(27 * (1 + nearbyShips.size()));
 
@@ -455,7 +444,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             tiers[i] = tumblingBlocks$supportTier(level, pos, owner, nearbyShips);
         }
 
-        // Pick the nearest candidate at the best (lowest-numbered) tier.
         BlockPos bestPos  = null;
         int      bestTier = Integer.MAX_VALUE;
         double   bestDist = Double.MAX_VALUE;
@@ -482,8 +470,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     private int tumblingBlocks$supportTier(ServerLevel level, BlockPos pos, @Nullable Ship owner, List<Ship> nearbyShips) {
         boolean isShipCandidate = (owner != null);
 
-        // Ship-below: solid block at ship-local Y-1 (ship's rotated frame).
-        // Ship candidates check only their own ship; world candidates check all nearby ships.
         boolean shipBelow = false;
         List<Ship> belowShips = isShipCandidate ? List.of(owner) : nearbyShips;
         for (Ship ship : belowShips) {
@@ -497,13 +483,11 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         // Without it, the settled block would float unsupported in ship space.
         if (isShipCandidate) return shipBelow ? 1 : Integer.MAX_VALUE;
 
-        // World-below: solid world block directly below in world space.
         boolean worldBelow = !level.getBlockState(tumblingBlocks$worldEquiv(pos, owner).below()).isAir();
 
         return worldBelow ? 2 : Integer.MAX_VALUE;
     }
 
-    // Returns the world-space BlockPos equivalent of a candidate. For world candidates returns pos unchanged.
     @Unique
     private static BlockPos tumblingBlocks$worldEquiv(BlockPos pos, @Nullable Ship owner) {
         if (owner == null) return pos;
@@ -512,7 +496,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         return BlockPos.containing(wc.x, wc.y, wc.z);
     }
 
-    // Converts a candidate position into the given ship's local coordinate space.
     @Unique
     private static BlockPos tumblingBlocks$toShipLocal(BlockPos pos, @Nullable Ship owner, Ship ship) {
         if (owner == ship) return pos;
@@ -522,7 +505,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         return BlockPos.containing(sc.x, sc.y, sc.z);
     }
 
-    // World-space distance squared from the center of a candidate block to the given reference point.
     @Unique
     private static double tumblingBlocks$worldDistSqr(BlockPos pos, @Nullable Ship owner, Vector3d ref) {
         Vector3d wc = new Vector3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);

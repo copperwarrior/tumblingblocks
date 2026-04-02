@@ -26,10 +26,7 @@ public abstract class EntityMixin {
         physicsEntity.tumblingBlocks$onSetLevelCallback(leavingWorld);
     }
 
-    /**
-     * Intercepts server-sent position updates and stores them as our lerp target.
-     * Cancels vanilla lerpTo so its lerpSteps / xOld logic doesn't fight ours.
-     */
+    // Cancels vanilla lerpTo so its lerpSteps / xOld logic doesn't fight ours.
     @Inject(
         at = @At("HEAD"),
         method = "lerpTo(DDDFFIZ)V",
@@ -67,10 +64,7 @@ public abstract class EntityMixin {
         ci.cancel();
     }
 
-    /**
-     * Cancels vanilla move() while VS2 physics is active.
-     * isPhysicsActive() uses entity data so this works on the client too.
-     */
+    // isPhysicsActive() uses entity data so this works on the client too.
     @Inject(
         at = @At("HEAD"),
         method = "move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V",
@@ -83,14 +77,9 @@ public abstract class EntityMixin {
         }
     }
 
-    /**
-     * Intercepts vanilla setDeltaMovement calls while VS2 physics is active.
-     *
-     * Client side: cancel so the stale deltaMovement field stays at zero (we use lerpTo instead).
-     * Server side: do NOT cancel — let the entity.deltaMovement field update so that incremental
-     * forces (e.g. bubble columns add +0.06/tick by reading getDeltaMovement() as their base)
-     * accumulate correctly. We also forward the delta to the VS2 physics engine.
-     */
+    // Client: cancel so the stale deltaMovement field stays at zero (we use lerpTo instead).
+    // Server: do NOT cancel — let deltaMovement accumulate so incremental forces (e.g. bubble
+    // columns add +0.06/tick by reading getDeltaMovement()) work correctly.
     @Inject(at = @At("HEAD"), method = "setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V", cancellable = true)
     private void tumblingBlocks$onSetDeltaMovement(Vec3 deltaMovement, CallbackInfo ci) {
         if (!(this instanceof TumblingPhysicsEntity physicsEntity)) return;

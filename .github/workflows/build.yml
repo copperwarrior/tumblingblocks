@@ -1,0 +1,79 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - '1.20.x/*'
+    tags:
+      - 'release.*'
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Gradle wrapper
+        uses: gradle/wrapper-validation-action@v3
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Build
+        run: ./gradlew build --no-daemon --stacktrace
+
+      - name: Upload Fabric jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: fabric-jar
+          path: fabric/build/libs/tumblingblocks-*-fabric-*.jar
+          if-no-files-found: error
+          exclude: |
+            fabric/build/libs/*-dev.jar
+            fabric/build/libs/*-sources.jar
+
+      - name: Upload Forge jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-jar
+          path: forge/build/libs/tumblingblocks-*-forge-*.jar
+          if-no-files-found: error
+          exclude: |
+            forge/build/libs/*-dev.jar
+            forge/build/libs/*-sources.jar
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/release.')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Fabric jar
+        uses: actions/download-artifact@v4
+        with:
+          name: fabric-jar
+          path: artifacts/
+
+      - name: Download Forge jar
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-jar
+          path: artifacts/
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*.jar
+          generate_release_notes: true
+          fail_on_unmatched_files: true

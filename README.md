@@ -1,11 +1,14 @@
+[![Build](https://github.com/shipwrights/tumblingblocks/actions/workflows/build.yml/badge.svg)](https://github.com/shipwrights/tumblingblocks/actions/workflows/build.yml)
+
 # Tumbling Blocks
 
 A Minecraft 1.20.1 mod for Fabric and Forge that makes falling blocks and primed TNT use [Valkyrien Skies 2](https://github.com/ValkyrienSkies/Valkyrien-Skies-2) physics instead of vanilla movement.
 
 ## What it does
 
-When a block starts falling or TNT is primed, it is given a VS2 physics presence. It moves until it comes to rest, at which point it settles into the nearest available open block position. If no valid position is found it drops as an item.
-Parity is kept with vanilla features, with the exception of increased positional forgiveness for settling and the ability to settle on ships.
+When a block starts falling or TNT is primed, it is registered as a VS2 physics entity. It tumbles and collides until it comes to rest, then settles into the nearest available block position. If no position is found it drops as an item.
+
+Falling blocks inherit the rotation of any ship they detach from. They can settle on ships as well as in the world. Vanilla parity is otherwise preserved: bubble columns push and pull blocks, flowing water carries them, anvils deal fall damage, and TNT still explodes on schedule.
 
 ## Requirements
 

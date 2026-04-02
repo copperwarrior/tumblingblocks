@@ -27,25 +27,14 @@ import org.valkyrienskies.mod.common.BlockStateInfo;
 import org.valkyrienskies.mod.common.VSGameUtilsKt;
 import org.valkyrienskies.mod.common.ValkyrienSkiesMod;
 import org.valkyrienskies.mod.common.config.VSGameConfig;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.BubbleColumnBlock;
-import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.phys.Vec3;
+import org.shipwrights.tumblingblocks.TumblingPhysicsUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
-import net.minecraft.client.Minecraft;
-import org.valkyrienskies.core.internal.world.VsiClientShipWorld;
-import org.valkyrienskies.mod.common.IShipObjectWorldClientProvider;
 
 import javax.annotation.Nullable;
 
 /**
- * Converts PrimedTnt to use VS2 physics directly.
- *
  * The vanilla tick is NOT cancelled so fuse countdown and explosion run normally.
  * isNoGravity() returns true (entity-data check) on both sides so vanilla does not
  * accumulate gravity in deltaMovement.
@@ -161,7 +150,6 @@ public abstract class PrimedTntMixin extends Entity implements TumblingPhysicsEn
         return tumblingBlocks$isPhysicsActive() || super.isNoGravity();
     }
 
-    /** Client: run our lerp. Vanilla tick is NOT cancelled (fuse countdown, particles). */
     @Inject(at = @At("HEAD"), method = "tick")
     private void tumblingBlocks$onTickHead(CallbackInfo ci) {
         if (this.level().isClientSide()) {
@@ -169,7 +157,6 @@ public abstract class PrimedTntMixin extends Entity implements TumblingPhysicsEn
         }
     }
 
-    /** Server: sync position from physics so the explosion fires at the correct location. */
     @Inject(at = @At("TAIL"), method = "tick")
     private void tumblingBlocks$onTickTail(CallbackInfo ci) {
         if (this.level().isClientSide() || tumblingBlocks$physicsEntityServer == null) return;
@@ -184,8 +171,8 @@ public abstract class PrimedTntMixin extends Entity implements TumblingPhysicsEn
         this.entityData.set(ROTATION_Y_ACCESSOR, (float) q.y());
         this.entityData.set(ROTATION_Z_ACCESSOR, (float) q.z());
 
-        tumblingBlocks$updateBubbleColumnState((ServerLevel) this.level());
-        tumblingBlocks$updateWaterFlowState((ServerLevel) this.level());
+        TumblingPhysicsUtils.updateBubbleColumnState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
+        TumblingPhysicsUtils.updateWaterFlowState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
 
         tumblingBlocks$suppressVelocityForce = true;
         tryCheckInsideBlocks();
@@ -197,7 +184,7 @@ public abstract class PrimedTntMixin extends Entity implements TumblingPhysicsEn
         // Primary path: VS2 sends UDP_PHYS_ENTITY_TRANSFORM every other physics frame.
         // FallingBlockEntity/PrimedTnt updateInterval=20 means vanilla packets arrive once
         // per second; the VS2 client render transform is far more current.
-        var vsTransform = tumblingBlocks$getClientTransform();
+        var vsTransform = TumblingPhysicsUtils.getClientRenderTransform(tumblingBlocks$getPhysicsShipId());
         if (vsTransform != null) {
             var pos = vsTransform.getPosition();
             tumblingBlocks$ownSetPos = true;
@@ -228,44 +215,6 @@ public abstract class PrimedTntMixin extends Entity implements TumblingPhysicsEn
         }
     }
 
-    /** Stripped on the server by the fabric/forge transformer — only safe to call client-side. */
-    @Environment(EnvType.CLIENT)
-    @Unique
-    @Nullable
-    private org.valkyrienskies.core.api.ships.properties.ShipTransform tumblingBlocks$getClientTransform() {
-        long id = tumblingBlocks$getPhysicsShipId();
-        if (id == -1L) return null;
-        VsiClientShipWorld cw = ((IShipObjectWorldClientProvider) Minecraft.getInstance()).getShipObjectWorld();
-        if (cw == null) return null;
-        return cw.getPhysEntityClientRenderTransform(id);
-    }
-
-    @Unique
-    private void tumblingBlocks$updateBubbleColumnState(ServerLevel level) {
-        if (tumblingBlocks$bubbleListener == null) return;
-        net.minecraft.world.level.block.state.BlockState state =
-            level.getBlockState(this.blockPosition());
-        if (!state.is(Blocks.BUBBLE_COLUMN)) {
-            tumblingBlocks$bubbleListener.state.set(0);
-        } else {
-            tumblingBlocks$bubbleListener.state.set(
-                state.getValue(BubbleColumnBlock.DRAG_DOWN) ? -1 : 1);
-        }
-    }
-
-    @Unique
-    private void tumblingBlocks$updateWaterFlowState(ServerLevel level) {
-        if (tumblingBlocks$bubbleListener == null) return;
-        FluidState fluid = level.getFluidState(this.blockPosition());
-        if (fluid.is(FluidTags.WATER)) {
-            Vec3 flow = fluid.getFlow(level, this.blockPosition());
-            tumblingBlocks$bubbleListener.waterFlowX = (float) flow.x;
-            tumblingBlocks$bubbleListener.waterFlowZ = (float) flow.z;
-        } else {
-            tumblingBlocks$bubbleListener.waterFlowX = 0.0f;
-            tumblingBlocks$bubbleListener.waterFlowZ = 0.0f;
-        }
-    }
 
     @Override
     public void tumblingBlocks$onVanillaSetDeltaMovement(double x, double y, double z) {
@@ -281,6 +230,7 @@ public abstract class PrimedTntMixin extends Entity implements TumblingPhysicsEn
         if (dx*dx + dy*dy + dz*dz < 0.003) return;
         if (tumblingBlocks$physicsEntityServer == null) return;
 
+        // Increment shipTeleportId so the next physics frame doesn't overwrite this velocity.
         org.joml.Vector3dc vel = tumblingBlocks$physicsEntityServer.getLinearVelocity();
         tumblingBlocks$physicsEntityServer.setLinearVelocity(
             new Vector3d(vel.x() + dx * 20.0, vel.y() + dy * 20.0, vel.z() + dz * 20.0));
