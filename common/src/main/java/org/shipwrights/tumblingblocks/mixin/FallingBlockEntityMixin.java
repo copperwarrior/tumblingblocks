@@ -1,17 +1,21 @@
 package org.shipwrights.tumblingblocks.mixin;
 
 import org.shipwrights.tumblingblocks.BubbleColumnListener;
+import org.shipwrights.tumblingblocks.TumblingBlocksConfig;
 import org.shipwrights.tumblingblocks.TumblingPhysicsEntity;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ConcretePowderBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
@@ -193,6 +197,18 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         var pos = transform.getPosition();
         this.setPos(pos.x(), pos.y() - tumblingBlocks$boxHalfY, pos.z());
 
+        // Concrete powder solidifies on contact with water, matching vanilla FallingBlockEntity behavior.
+        if (blockState.getBlock() instanceof ConcretePowderBlock powderBlock) {
+            ServerLevel sl = (ServerLevel) this.level();
+            BlockPos blockPos = this.blockPosition();
+            if (sl.getFluidState(blockPos).is(FluidTags.WATER)) {
+                sl.setBlock(blockPos, powderBlock.concrete.defaultBlockState(), 3);
+                this.discard();
+                ci.cancel();
+                return;
+            }
+        }
+
         TumblingPhysicsUtils.updateBubbleColumnState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
         TumblingPhysicsUtils.updateWaterFlowState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
 
@@ -202,7 +218,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         tryCheckInsideBlocks();
         tumblingBlocks$suppressVelocityForce = false;
 
-        tumblingBlocks$maybeApplyAnvilDamage((ServerLevel) this.level());
+        tumblingBlocks$maybeCauseFallDamage((ServerLevel) this.level());
 
         double dx = Math.abs(pos.x() - tumblingBlocks$lastX);
         double dy = Math.abs(pos.y() - tumblingBlocks$lastY);
@@ -234,15 +250,24 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     }
 
     @Unique
-    private void tumblingBlocks$maybeApplyAnvilDamage(ServerLevel level) {
-        if (!blockState.is(BlockTags.ANVIL)) return;
+    private void tumblingBlocks$maybeCauseFallDamage(ServerLevel level) {
         float speed = (float) tumblingBlocks$physicsEntityServer.getLinearVelocity().length();
-        // Skip damage when the anvil is nearly stationary to avoid harassing entities it has settled near.
+        // Skip damage when nearly stationary to avoid harassing entities the block has settled near.
         if (speed < 1.0f) return;
-        float damage = Math.min(speed * 0.5f, 40.0f);
         Entity self = this;
-        for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
-            entity.hurt(level.damageSources().anvil(self), damage);
+
+        if (blockState.is(BlockTags.ANVIL)) {
+            float damage = Math.min(speed * 0.5f * TumblingBlocksConfig.anvilDamageScalar, 40.0f);
+            for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
+                entity.hurt(level.damageSources().anvil(self), damage);
+            }
+        } else if (blockState.is(Blocks.POINTED_DRIPSTONE)) {
+            float damage = Math.min(speed, 40.0f);
+            for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
+                if (!entity.isIgnoringBlockTriggers()) {
+                    entity.hurt(level.damageSources().fallingStalactite(self), damage);
+                }
+            }
         }
     }
 

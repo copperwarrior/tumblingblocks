@@ -1,27 +1,30 @@
-package org.shipwrights.tumblingblocks.forge.mixin;
+package org.shipwrights.tumblingblocks.mixin.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import org.joml.Quaternionf;
 import org.shipwrights.tumblingblocks.TumblingPhysicsEntity;
-import org.shipwrights.tumblingblocks.forge.TumblingRenderHelper;
+import org.shipwrights.tumblingblocks.TumblingRenderHelper;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(targets = "net.minecraft.client.renderer.entity.TntRenderer")
-public class TntRendererMixin {
+@Environment(EnvType.CLIENT)
+@Mixin(targets = "net.minecraft.client.renderer.entity.FallingBlockRenderer")
+public class FallingBlockEntityRendererMixin {
 
     @Inject(
         at = @At(value = "INVOKE",
                  target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V",
                  shift = At.Shift.AFTER),
-        method = "render(Lnet/minecraft/world/entity/item/PrimedTnt;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"
+        method = "render(Lnet/minecraft/world/entity/item/FallingBlockEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"
     )
     private void tumblingBlocks$applyPhysicsRotation(
-            PrimedTnt entity, float yRot, float partialTick,
+            FallingBlockEntity entity, float yRot, float partialTick,
             PoseStack poseStack, MultiBufferSource buffer, int packedLight,
             CallbackInfo ci) {
         if (!(entity instanceof TumblingPhysicsEntity physicsEntity)) return;

@@ -7,7 +7,11 @@
     "PrimedTntMixin",
     "EntityMixin"
   ],
-"injectors": {
+  "client": [
+    "client.FallingBlockEntityRendererMixin",
+    "client.TntRendererMixin"
+  ],
+  "injectors": {
     "defaultRequire": 1
   },
   "minVersion": "0.8"

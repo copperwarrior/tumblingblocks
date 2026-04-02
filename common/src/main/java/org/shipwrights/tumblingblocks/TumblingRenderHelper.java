@@ -1,13 +1,15 @@
-package org.shipwrights.tumblingblocks.fabric;
+package org.shipwrights.tumblingblocks;
 
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import org.joml.Quaterniondc;
 import org.joml.Quaternionf;
-import org.shipwrights.tumblingblocks.TumblingPhysicsEntity;
 import org.valkyrienskies.core.api.ships.properties.ShipTransform;
 import org.valkyrienskies.core.internal.world.VsiClientShipWorld;
 import org.valkyrienskies.mod.common.IShipObjectWorldClientProvider;
 
+@Environment(EnvType.CLIENT)
 public final class TumblingRenderHelper {
 
     private TumblingRenderHelper() {}

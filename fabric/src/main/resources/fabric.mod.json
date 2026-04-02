@@ -24,11 +24,6 @@
         "value": "org.shipwrights.tumblingblocks.fabric.TumblingBlocksModFabric${'$'}Client"
       }
     ],
-    "preLaunch": [
-      {
-        "value": "org.shipwrights.tumblingblocks.fabric.ValkyrienPreLaunch"
-      }
-    ]
   },
   "mixins": [
     "tumblingblocks-common.mixins.json",

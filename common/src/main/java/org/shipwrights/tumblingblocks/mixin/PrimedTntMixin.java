@@ -1,6 +1,7 @@
 package org.shipwrights.tumblingblocks.mixin;
 
 import org.shipwrights.tumblingblocks.BubbleColumnListener;
+import org.shipwrights.tumblingblocks.TumblingBlocksConfig;
 import org.shipwrights.tumblingblocks.TumblingPhysicsEntity;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -122,7 +123,7 @@ public abstract class PrimedTntMixin extends Entity implements TumblingPhysicsEn
 
         ServerLevel serverLevel = (ServerLevel) this.level();
 
-        if (!leavingWorld && tumblingBlocks$physicsEntityServer == null) {
+        if (!leavingWorld && tumblingBlocks$physicsEntityServer == null && TumblingBlocksConfig.tntPhysicsEnabled) {
             tumblingBlocks$createPhysicsEntity(serverLevel);
         } else if (leavingWorld && tumblingBlocks$physicsEntityData != null) {
             try {
