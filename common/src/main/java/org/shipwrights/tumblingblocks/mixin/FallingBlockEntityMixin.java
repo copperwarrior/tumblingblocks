@@ -214,9 +214,22 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             return;
         }
 
+        // Advance lifetime counter — vanilla does this at the top of its tick, but we cancel it.
+        this.time++;
+
         var transform = tumblingBlocks$physicsEntityServer.getShipTransform();
         var pos = transform.getPosition();
         this.setPos(pos.x(), pos.y() - tumblingBlocks$boxHalfY, pos.z());
+
+        // Discard if fallen below the world.
+        if (this.getY() < this.level().getMinBuildHeight()) {
+            if (dropItem && this.level().getGameRules().getBoolean(GameRules.RULE_DOENTITYDROPS)) {
+                this.spawnAtLocation(new ItemStack(blockState.getBlock().asItem()));
+            }
+            this.discard();
+            ci.cancel();
+            return;
+        }
 
         // Concrete powder solidifies on contact with water.
         if (blockState.getBlock() instanceof ConcretePowderBlock powderBlock) {
