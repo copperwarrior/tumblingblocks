@@ -8,17 +8,25 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AnvilBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ConcretePowderBlock;
+import net.minecraft.world.level.block.Fallable;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix3d;
@@ -81,7 +89,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     @Shadow private boolean cancelDrop;
     @Shadow private boolean dropItem;
     @Shadow public boolean hurtEntities;
-    @Shadow public float fallDamageAmount;
+    @Shadow public float fallDamagePerDistance;
     @Shadow public int fallDamageMax;
 
     @Unique @Nullable private PhysicsEntityData  tumblingBlocks$physicsEntityData   = null;
@@ -273,13 +281,12 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
                 }
             }
         } else if (hurtEntities) {
-            // Respect vanilla's per-entity fallDamageAmount/fallDamageMax (set for anvils, custom summons, etc.)
-            // Use the anvil damage source for anvil blocks; generic fallingBlock for everything else.
-            var source = blockState.is(BlockTags.ANVIL)
-                ? level.damageSources().anvil(self)
+            // Use the block's custom damage source if it implements Fallable (e.g. anvil → anvil source).
+            DamageSource source = blockState.getBlock() instanceof Fallable fallable
+                ? fallable.getFallDamageSource(self)
                 : level.damageSources().fallingBlock(self);
             float scalar = blockState.is(BlockTags.ANVIL) ? TumblingBlocksConfig.anvilDamageScalar : 1.0f;
-            float damage = Math.min(speed * fallDamageAmount * scalar, fallDamageMax);
+            float damage = Math.min(speed * fallDamagePerDistance * scalar, fallDamageMax);
             for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
                 entity.hurt(source, damage);
             }
@@ -444,13 +451,30 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
 
     @Unique
     private void tumblingBlocks$landOrDiscard(ServerLevel level) {
-        if (cancelDrop) {
-            this.discard();
-            return;
+        Block block = blockState.getBlock();
+
+        // Degrade anvil state on landing impact, matching vanilla causeFallDamage behavior.
+        if (blockState.is(BlockTags.ANVIL)) {
+            float speed = (float) tumblingBlocks$physicsEntityServer.getLinearVelocity().length();
+            if (speed >= 1.0f) {
+                BlockState degraded = AnvilBlock.damage(blockState);
+                if (degraded == null) {
+                    cancelDrop = true;
+                } else {
+                    blockState = degraded;
+                    block = blockState.getBlock();
+                }
+            }
         }
 
         Vector3d entityCenter = new Vector3d(this.getX(), this.getY() + tumblingBlocks$boxHalfY, this.getZ());
         BlockPos physicsCenter = BlockPos.containing(entityCenter.x, entityCenter.y, entityCenter.z);
+
+        if (cancelDrop) {
+            this.discard();
+            ((FallingBlockEntity)(Object)this).callOnBrokenAfterFall(block, physicsCenter);
+            return;
+        }
 
         AABB inflated = this.getBoundingBox().inflate(0.1);
         List<Ship> nearbyShips = new ArrayList<>();
@@ -468,7 +492,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
 
         Vector3d tmp = new Vector3d();
         for (Ship ship : nearbyShips) {
-            tmp.set(entityCenter); // use actual floating-point position, not block corner
+            tmp.set(entityCenter);
             ship.getWorldToShip().transformPosition(tmp);
             BlockPos shipCenter = BlockPos.containing(tmp.x, tmp.y, tmp.z);
             for (int dy = -1; dy <= 1; dy++)
@@ -488,7 +512,13 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             Ship     owner = owners.get(i);
 
             if (tumblingBlocks$worldDistSqr(pos, owner, entityCenter) > 0.5625) continue; // 0.75² blocks
-            if (!level.getBlockState(pos).canBeReplaced()) continue;
+            BlockState posState = level.getBlockState(pos);
+            // Allow placement into snow layers below max depth for stacking.
+            boolean canReplace = posState.canBeReplaced() ||
+                (block instanceof SnowLayerBlock
+                 && posState.is(block)
+                 && posState.getValue(SnowLayerBlock.LAYERS) < 8);
+            if (!canReplace) continue;
             if (!blockState.canSurvive(level, pos)) continue;
             if (owner == null && tumblingBlocks$isOccupiedByShip(level, nearbyShips, pos)) continue;
 
@@ -510,18 +540,51 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         }
 
         if (bestPos != null) {
-            level.setBlock(bestPos, blockState, 3);
-            if (blockData != null) {
-                BlockEntity be = level.getBlockEntity(bestPos);
-                if (be != null) {
-                    blockData.putInt("x", bestPos.getX());
-                    blockData.putInt("y", bestPos.getY());
-                    blockData.putInt("z", bestPos.getZ());
-                    be.load(blockData);
+            // Apply WATERLOGGED=true when landing in a water source block.
+            BlockState placeState = blockState;
+            if (placeState.hasProperty(BlockStateProperties.WATERLOGGED)
+                    && level.getFluidState(bestPos).getType() == Fluids.WATER) {
+                placeState = placeState.setValue(BlockStateProperties.WATERLOGGED, true);
+            }
+            // Stack falling snow layers onto existing ones rather than replacing.
+            if (block instanceof SnowLayerBlock) {
+                BlockState existing = level.getBlockState(bestPos);
+                if (existing.is(block)) {
+                    int combined = existing.getValue(SnowLayerBlock.LAYERS) + placeState.getValue(SnowLayerBlock.LAYERS);
+                    placeState = existing.setValue(SnowLayerBlock.LAYERS, Math.min(combined, 8));
                 }
             }
-        } else if (dropItem) {
-            this.spawnAtLocation(new ItemStack(blockState.getBlock().asItem()));
+
+            BlockState oldState = level.getBlockState(bestPos);
+            if (level.setBlock(bestPos, placeState, 3)) {
+                if (block instanceof Fallable fallable) {
+                    fallable.onLand(level, bestPos, placeState, oldState, (FallingBlockEntity)(Object)this);
+                }
+                if (blockData != null && placeState.hasBlockEntity()) {
+                    BlockEntity be = level.getBlockEntity(bestPos);
+                    if (be != null) {
+                        try {
+                            CompoundTag merged = be.saveWithoutMetadata();
+                            for (String key : blockData.getAllKeys()) {
+                                merged.put(key, blockData.get(key).copy());
+                            }
+                            merged.putInt("x", bestPos.getX());
+                            merged.putInt("y", bestPos.getY());
+                            merged.putInt("z", bestPos.getZ());
+                            be.load(merged);
+                            be.setChanged();
+                        } catch (Exception e) {
+                            LOGGER.error("Failed to load block entity from falling block", e);
+                        }
+                    }
+                }
+            } else if (dropItem && level.getGameRules().getBoolean(GameRules.RULE_DOENTITYDROPS)) {
+                ((FallingBlockEntity)(Object)this).callOnBrokenAfterFall(block, bestPos);
+                this.spawnAtLocation(new ItemStack(block.asItem()));
+            }
+        } else if (dropItem && level.getGameRules().getBoolean(GameRules.RULE_DOENTITYDROPS)) {
+            ((FallingBlockEntity)(Object)this).callOnBrokenAfterFall(block, physicsCenter);
+            this.spawnAtLocation(new ItemStack(block.asItem()));
         }
         this.discard();
     }
