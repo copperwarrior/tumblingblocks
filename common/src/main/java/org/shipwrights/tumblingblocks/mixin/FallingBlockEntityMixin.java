@@ -22,7 +22,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ConcretePowderBlock;
 import net.minecraft.world.level.block.Fallable;
-import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -512,13 +511,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             Ship     owner = owners.get(i);
 
             if (tumblingBlocks$worldDistSqr(pos, owner, entityCenter) > 0.5625) continue; // 0.75² blocks
-            BlockState posState = level.getBlockState(pos);
-            // Allow placement into snow layers below max depth for stacking.
-            boolean canReplace = posState.canBeReplaced() ||
-                (block instanceof SnowLayerBlock
-                 && posState.is(block)
-                 && posState.getValue(SnowLayerBlock.LAYERS) < 8);
-            if (!canReplace) continue;
+            if (!level.getBlockState(pos).canBeReplaced()) continue;
             if (!blockState.canSurvive(level, pos)) continue;
             if (owner == null && tumblingBlocks$isOccupiedByShip(level, nearbyShips, pos)) continue;
 
@@ -546,15 +539,6 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
                     && level.getFluidState(bestPos).getType() == Fluids.WATER) {
                 placeState = placeState.setValue(BlockStateProperties.WATERLOGGED, true);
             }
-            // Stack falling snow layers onto existing ones rather than replacing.
-            if (block instanceof SnowLayerBlock) {
-                BlockState existing = level.getBlockState(bestPos);
-                if (existing.is(block)) {
-                    int combined = existing.getValue(SnowLayerBlock.LAYERS) + placeState.getValue(SnowLayerBlock.LAYERS);
-                    placeState = existing.setValue(SnowLayerBlock.LAYERS, Math.min(combined, 8));
-                }
-            }
-
             BlockState oldState = level.getBlockState(bestPos);
             if (level.setBlock(bestPos, placeState, 3)) {
                 if (block instanceof Fallable fallable) {
