@@ -17,10 +17,14 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
+import net.minecraft.core.Direction;
+import net.minecraft.world.item.context.DirectionalPlaceContext;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ConcretePowderBlock;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.Fallable;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -28,6 +32,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3d;
 import org.joml.Quaterniond;
 import org.slf4j.Logger;
@@ -212,11 +218,33 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         var pos = transform.getPosition();
         this.setPos(pos.x(), pos.y() - tumblingBlocks$boxHalfY, pos.z());
 
-        // Concrete powder solidifies on contact with water, matching vanilla FallingBlockEntity behavior.
+        // Concrete powder solidifies on contact with water.
         if (blockState.getBlock() instanceof ConcretePowderBlock powderBlock) {
             ServerLevel sl = (ServerLevel) this.level();
             BlockPos blockPos = this.blockPosition();
-            if (sl.getFluidState(blockPos).is(FluidTags.WATER)) {
+            boolean inWater = sl.getFluidState(blockPos).is(FluidTags.WATER);
+
+            // When moving faster than 1 block/tick, raycast from the previous position to
+            // catch water sources the entity passed through without stopping on, matching
+            // vanilla FallingBlockEntity. VS2 intercepts level.clip() so ship water is covered.
+            if (!inWater && !Double.isNaN(tumblingBlocks$lastY)) {
+                double mdx = pos.x() - tumblingBlocks$lastX;
+                double mdy = pos.y() - tumblingBlocks$lastY;
+                double mdz = pos.z() - tumblingBlocks$lastZ;
+                if (mdx*mdx + mdy*mdy + mdz*mdz > 1.0) {
+                    Vec3 from = new Vec3(tumblingBlocks$lastX, tumblingBlocks$lastY - tumblingBlocks$boxHalfY, tumblingBlocks$lastZ);
+                    Vec3 to   = new Vec3(pos.x(), pos.y() - tumblingBlocks$boxHalfY, pos.z());
+                    var hit = sl.clip(new ClipContext(from, to,
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.SOURCE_ONLY, (Entity)(Object)this));
+                    if (hit.getType() != HitResult.Type.MISS
+                            && sl.getFluidState(hit.getBlockPos()).is(FluidTags.WATER)) {
+                        blockPos = hit.getBlockPos();
+                        inWater = true;
+                    }
+                }
+            }
+
+            if (inWater) {
                 sl.setBlock(blockPos, powderBlock.concrete.defaultBlockState(), 3);
                 this.discard();
                 ci.cancel();
@@ -511,7 +539,9 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             Ship     owner = owners.get(i);
 
             if (tumblingBlocks$worldDistSqr(pos, owner, entityCenter) > 0.5625) continue; // 0.75² blocks
-            if (!level.getBlockState(pos).canBeReplaced()) continue;
+            // Use the contextual canBeReplaced to match vanilla (e.g. slabs, snow respect direction).
+            if (!level.getBlockState(pos).canBeReplaced(
+                    new DirectionalPlaceContext(level, pos, Direction.DOWN, ItemStack.EMPTY, Direction.UP))) continue;
             if (!blockState.canSurvive(level, pos)) continue;
             if (owner == null && tumblingBlocks$isOccupiedByShip(level, nearbyShips, pos)) continue;
 
@@ -580,7 +610,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         boolean shipBelow = false;
         List<Ship> belowShips = isShipCandidate ? List.of(owner) : nearbyShips;
         for (Ship ship : belowShips) {
-            if (!level.getBlockState(tumblingBlocks$toShipLocal(pos, owner, ship).below()).isAir()) {
+            if (!FallingBlock.isFree(level.getBlockState(tumblingBlocks$toShipLocal(pos, owner, ship).below()))) {
                 shipBelow = true;
                 break;
             }
@@ -590,7 +620,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         // Without it, the settled block would float unsupported in ship space.
         if (isShipCandidate) return shipBelow ? 1 : Integer.MAX_VALUE;
 
-        boolean worldBelow = !level.getBlockState(tumblingBlocks$worldEquiv(pos, owner).below()).isAir();
+        boolean worldBelow = !FallingBlock.isFree(level.getBlockState(tumblingBlocks$worldEquiv(pos, owner).below()));
 
         return worldBelow ? 2 : Integer.MAX_VALUE;
     }
