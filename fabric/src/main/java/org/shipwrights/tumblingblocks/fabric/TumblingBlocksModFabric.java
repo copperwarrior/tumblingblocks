@@ -1,4 +1,4 @@
-package io.github.techtastic.vs_addon_template.fabric;
+package org.shipwrights.tumblingblocks.fabric;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
@@ -6,13 +6,13 @@ import net.fabricmc.api.Environment;
 import net.fabricmc.api.ModInitializer;
 import org.valkyrienskies.mod.fabric.common.ValkyrienSkiesModFabric;
 
-import static io.github.techtastic.vs_addon_template.VSAddonTemplateMod.init;
-import static io.github.techtastic.vs_addon_template.VSAddonTemplateMod.initClient;
+import static org.shipwrights.tumblingblocks.TumblingBlocksMod.init;
+import static org.shipwrights.tumblingblocks.TumblingBlocksMod.initClient;
 
-public class VSAddonTemplateModFabric implements ModInitializer {
+public class TumblingBlocksModFabric implements ModInitializer {
     @Override
     public void onInitialize() {
-        // force VS2 to load before eureka
+        // Force VS2 to load before this mod
         new ValkyrienSkiesModFabric().onInitialize();
         init();
     }

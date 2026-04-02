@@ -3,7 +3,7 @@
   "id": "${mod_id}",
   "version": "${version}",
   "name": "${mod_name}",
-  "description": "{$mod_description}",
+  "description": "${mod_description}",
   "authors": [
     "${mod_author}"
   ],
@@ -12,32 +12,31 @@
     "sources": "${sources}"
   },
   "license": "${mod_license}",
-  "icon": "assets/${mod_id}/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [
       {
-        "value": "io.github.techtastic.vs_addon_template.fabric.VSAddonTemplateModFabric"
+        "value": "org.shipwrights.tumblingblocks.fabric.TumblingBlocksModFabric"
       }
     ],
     "client": [
       {
-        "value": "io.github.techtastic.vs_addon_template.fabric.VSAddonTemplateModFabric${'$'}Client"
+        "value": "org.shipwrights.tumblingblocks.fabric.TumblingBlocksModFabric${'$'}Client"
       }
     ],
     "preLaunch": [
       {
-        "value": "io.github.techtastic.vs_addon_template.fabric.ValkyrienPreLaunch"
+        "value": "org.shipwrights.tumblingblocks.fabric.ValkyrienPreLaunch"
       }
     ]
   },
   "mixins": [
-    "vs_addon_template-common.mixins.json",
-    "vs_addon_template.mixins.json"
+    "tumblingblocks-common.mixins.json",
+    "tumblingblocks.mixins.json"
   ],
   "depends": {
     "minecraft": "${minecraft_version}",
-    "valkyrienskies": ">=${vs2_version}",
+    "valkyrienskies": ">=2.4.0",
     "fabricloader": ">=${fabric_loader_version}",
     "fabric-api": "*",
     "architectury": ">=${architectury_version}"

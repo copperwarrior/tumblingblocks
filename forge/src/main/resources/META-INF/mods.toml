@@ -7,13 +7,11 @@ license = "${mod_license}"
 modId = "${mod_id}"
 version = "${version}"
 displayName = "${mod_name}"
-isplayURL = "${homepage}"
+displayURL = "${homepage}"
 authors = ["${mod_author}"]
 description = '''
 ${mod_description}
 '''
-logoFile = "icon.png"
-
 [[dependencies.${mod_id}]]
 modId = "forge"
 mandatory = true
@@ -31,7 +29,7 @@ side = "BOTH"
 [[dependencies.${mod_id}]]
 modId = "valkyrienskies"
 mandatory = true
-versionRange = "[${vs2_version},)"
+versionRange = "[2.4.0,)"
 ordering = "AFTER"
 side = "BOTH"
 

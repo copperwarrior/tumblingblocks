@@ -1,8 +1,12 @@
 {
   "required": true,
-  "package": "io.github.techtastic.vs_addon_template.mixin",
+  "package": "org.shipwrights.tumblingblocks.fabric.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
+  ],
+  "client": [
+    "FallingBlockEntityRendererMixin",
+    "TntRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1
