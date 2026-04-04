@@ -3,7 +3,7 @@ architectury {
 }
 
 loom {
-    accessWidenerPath = file("src/main/resources/tumblingblocks.accesswidener")
+    accessWidenerPath = file("src/main/resources/vs_kinematics.accesswidener")
 }
 
 dependencies {

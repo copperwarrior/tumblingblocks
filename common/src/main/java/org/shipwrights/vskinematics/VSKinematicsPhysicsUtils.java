@@ -1,4 +1,4 @@
-package org.shipwrights.tumblingblocks;
+package org.shipwrights.vskinematics;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -16,9 +16,9 @@ import org.valkyrienskies.mod.common.IShipObjectWorldClientProvider;
 
 import javax.annotation.Nullable;
 
-public final class TumblingPhysicsUtils {
+public final class VSKinematicsPhysicsUtils {
 
-    private TumblingPhysicsUtils() {}
+    private VSKinematicsPhysicsUtils() {}
 
     public static void updateBubbleColumnState(ServerLevel level, BlockPos pos, BubbleColumnListener listener) {
         var state = level.getBlockState(pos);

@@ -1,39 +1,30 @@
-package org.shipwrights.tumblingblocks;
-
-import org.valkyrienskies.core.internal.physics.PhysicsEntityServer;
-
-import javax.annotation.Nullable;
+package org.shipwrights.vskinematics;
 
 /**
  * Implemented by entities (via mixin) that are directly registered with VS2's physics simulation.
  */
-public interface TumblingPhysicsEntity {
-
-    @Nullable
-    PhysicsEntityServer tumblingBlocks$getPhysicsEntityServer();
+public interface VSKinematicsPhysicsEntity {
 
     /**
      * True when physics is active. Works on both sides: server has a non-null PhysicsEntityServer;
      * client checks whether the ship ID has been synced via entity data (VSPhysicsEntity pattern).
      */
-    boolean tumblingBlocks$isPhysicsActive();
+    boolean vsKinematics$isPhysicsActive();
 
-    void tumblingBlocks$onLerpTo(double x, double y, double z);
+    void vsKinematics$onLerpTo(double x, double y, double z);
 
     // Same hook VSPhysicsEntity uses — VS2's physics thread locks are held during tick() so
     // creating/deleting physics entities there risks deadlock.
-    void tumblingBlocks$onSetLevelCallback(boolean leavingWorld);
+    void vsKinematics$onSetLevelCallback(boolean leavingWorld);
 
-    long tumblingBlocks$getPhysicsShipId();
+    long vsKinematics$getPhysicsShipId();
 
     // W reconstructed from unit-quaternion constraint: w = sqrt(max(0, 1-x²-y²-z²)).
-    float tumblingBlocks$getRotX();
-    float tumblingBlocks$getRotY();
-    float tumblingBlocks$getRotZ();
+    float vsKinematics$getRotX();
+    float vsKinematics$getRotY();
+    float vsKinematics$getRotZ();
 
-    double tumblingBlocks$getMass();
-
-    void tumblingBlocks$onVanillaSetDeltaMovement(double x, double y, double z);
+    void vsKinematics$onVanillaSetDeltaMovement(double x, double y, double z);
 
     /**
      * Returns true while the entity's own tickLerp is calling setPos, so the EntityMixin
@@ -42,5 +33,5 @@ public interface TumblingPhysicsEntity {
      * are cancelled when physics is active to prevent external code from overriding our
      * physics-driven position.
      */
-    boolean tumblingBlocks$isOwnSetPos();
+    boolean vsKinematics$isOwnSetPos();
 }

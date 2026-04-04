@@ -1,4 +1,4 @@
-package org.shipwrights.tumblingblocks;
+package org.shipwrights.vskinematics;
 
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -7,6 +7,7 @@ import org.valkyrienskies.core.api.ships.ShipPhysicsListener;
 import org.valkyrienskies.core.api.world.PhysLevel;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Bubble column state: 0 = inactive, 1 = upward column, -1 = downward column.
@@ -21,7 +22,7 @@ public class BubbleColumnListener implements ShipPhysicsListener {
     public final AtomicInteger state = new AtomicInteger(0);
 
     /** Incremented every physics tick. Written by physics thread, read by game thread. */
-    public volatile long physicsTicks;
+    public final AtomicLong physicsTicks = new AtomicLong(0);
 
     private static final Vector3dc ORIGIN = new Vector3d();
     private final Vector3d bubbleForce = new Vector3d();
@@ -48,7 +49,7 @@ public class BubbleColumnListener implements ShipPhysicsListener {
 
     @Override
     public void physTick(PhysShip physShip, PhysLevel physLevel) {
-        physicsTicks++;
+        physicsTicks.incrementAndGet();
         double mass = physShip.getMass();
 
         int s = state.get();

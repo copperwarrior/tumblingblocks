@@ -1,8 +1,8 @@
-package org.shipwrights.tumblingblocks.mixin;
+package org.shipwrights.vskinematics.mixin;
 
-import org.shipwrights.tumblingblocks.BubbleColumnListener;
-import org.shipwrights.tumblingblocks.TumblingBlocksConfig;
-import org.shipwrights.tumblingblocks.TumblingPhysicsEntity;
+import org.shipwrights.vskinematics.BubbleColumnListener;
+import org.shipwrights.vskinematics.VSKinematicsConfig;
+import org.shipwrights.vskinematics.VSKinematicsPhysicsEntity;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -44,7 +44,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.joml.Vector3d;
-import org.shipwrights.tumblingblocks.TumblingPhysicsUtils;
+import org.shipwrights.vskinematics.VSKinematicsPhysicsUtils;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -67,9 +67,9 @@ import javax.annotation.Nullable;
  * The first vanilla tick still runs (time == 0) so the source block is removed from the world.
  */
 @Mixin(FallingBlockEntity.class)
-public abstract class FallingBlockEntityMixin extends Entity implements TumblingPhysicsEntity {
+public abstract class FallingBlockEntityMixin extends Entity implements VSKinematicsPhysicsEntity {
 
-    @Unique private static final Logger LOGGER = LoggerFactory.getLogger("tumblingblocks");
+    @Unique private static final Logger LOGGER = LoggerFactory.getLogger("vs_kinematics");
 
     // Ship ID synced to client as String — no built-in LONG serializer, same as VSPhysicsEntity.
     @Unique
@@ -86,7 +86,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     private static final EntityDataAccessor<Float> ROTATION_Z_ACCESSOR =
         SynchedEntityData.defineId(FallingBlockEntity.class, EntityDataSerializers.FLOAT);
 
-    private static final int CLIENT_INTERP_STEPS = 3;
+    @Unique private static final int CLIENT_INTERP_STEPS = 3;
 
     @Shadow public int time;
     @Shadow private BlockState blockState;
@@ -97,92 +97,86 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     @Shadow public float fallDamagePerDistance;
     @Shadow public int fallDamageMax;
 
-    @Unique @Nullable private PhysicsEntityData  tumblingBlocks$physicsEntityData   = null;
-    @Unique @Nullable private PhysicsEntityServer tumblingBlocks$physicsEntityServer = null;
+    @Unique @Nullable private PhysicsEntityData  vsKinematics$physicsEntityData   = null;
+    @Unique @Nullable private PhysicsEntityServer vsKinematics$physicsEntityServer = null;
 
     // 30s × 60 Hz. Advances via physTick so lag and config changes are reflected automatically.
-    private static final long SETTLE_PHYSICS_TICKS = 1800L;
-    @Unique private int    tumblingBlocks$stationaryTicks  = 0;
-    @Unique private double tumblingBlocks$lastX            = Double.NaN;
-    @Unique private double tumblingBlocks$lastY            = Double.NaN;
-    @Unique private double tumblingBlocks$lastZ            = Double.NaN;
+    @Unique private static final long SETTLE_PHYSICS_TICKS = 1800L;
+    @Unique private int    vsKinematics$stationaryTicks  = 0;
+    @Unique private double vsKinematics$lastX            = Double.NaN;
+    @Unique private double vsKinematics$lastY            = Double.NaN;
+    @Unique private double vsKinematics$lastZ            = Double.NaN;
 
-    @Unique @Nullable private Vector3d tumblingBlocks$lerpTarget  = null;
-    @Unique private int                tumblingBlocks$lerpSteps   = 0;
-    @Unique private boolean            tumblingBlocks$ownSetPos   = false;
-    @Unique private double             tumblingBlocks$boxHalfY   = 0.5;
-    @Unique private double             tumblingBlocks$mass       = 0.0;
+    @Unique @Nullable private Vector3d vsKinematics$lerpTarget  = null;
+    @Unique private int                vsKinematics$lerpSteps   = 0;
+    @Unique private boolean            vsKinematics$ownSetPos   = false;
+    @Unique private double             vsKinematics$boxHalfY   = 0.5;
+    @Unique private double             vsKinematics$mass       = 0.0;
 
     // Tracks vanilla's view of the entity velocity (blocks/tick). Used to compute true impulse
     // deltas from setDeltaMovement calls, filtering out repeated gravity-sync noise.
-    @Unique private double             tumblingBlocks$phantomDx  = 0.0;
-    @Unique private double             tumblingBlocks$phantomDy  = 0.0;
-    @Unique private double             tumblingBlocks$phantomDz  = 0.0;
+    @Unique private double             vsKinematics$phantomDx  = 0.0;
+    @Unique private double             vsKinematics$phantomDy  = 0.0;
+    @Unique private double             vsKinematics$phantomDz  = 0.0;
 
     // When true, velocity changes from tryCheckInsideBlocks are suppressed. We handle fluid
     // forces (bubble columns, etc.) manually after the call to avoid double-application from
     // the entity AABB spanning multiple block positions.
-    @Unique private boolean            tumblingBlocks$suppressVelocityForce = false;
+    @Unique private boolean            vsKinematics$suppressVelocityForce = false;
 
-    @Unique @Nullable private BubbleColumnListener tumblingBlocks$bubbleListener = null;
+    @Unique @Nullable private BubbleColumnListener vsKinematics$bubbleListener = null;
 
     public FallingBlockEntityMixin(EntityType<?> type, Level level) {
         super(type, level);
     }
 
     @Override
-    public boolean tumblingBlocks$isOwnSetPos() { return tumblingBlocks$ownSetPos; }
+    public boolean vsKinematics$isOwnSetPos() { return vsKinematics$ownSetPos; }
 
     @Override
-    public @Nullable PhysicsEntityServer tumblingBlocks$getPhysicsEntityServer() {
-        return tumblingBlocks$physicsEntityServer;
-    }
-
-    @Override
-    public boolean tumblingBlocks$isPhysicsActive() {
+    public boolean vsKinematics$isPhysicsActive() {
         return !this.entityData.get(SHIP_ID_ACCESSOR).isEmpty();
     }
 
     @Override
-    public void tumblingBlocks$onLerpTo(double x, double y, double z) {
-        tumblingBlocks$lerpTarget = new Vector3d(x, y, z);
-        tumblingBlocks$lerpSteps  = CLIENT_INTERP_STEPS;
+    public void vsKinematics$onLerpTo(double x, double y, double z) {
+        vsKinematics$lerpTarget = new Vector3d(x, y, z);
+        vsKinematics$lerpSteps  = CLIENT_INTERP_STEPS;
     }
 
     @Override
-    public long tumblingBlocks$getPhysicsShipId() {
+    public long vsKinematics$getPhysicsShipId() {
         String s = this.entityData.get(SHIP_ID_ACCESSOR);
         return s.isEmpty() ? -1L : Long.parseLong(s);
     }
 
-    @Override public float  tumblingBlocks$getRotX()  { return this.entityData.get(ROTATION_X_ACCESSOR); }
-    @Override public float  tumblingBlocks$getRotY()  { return this.entityData.get(ROTATION_Y_ACCESSOR); }
-    @Override public float  tumblingBlocks$getRotZ()  { return this.entityData.get(ROTATION_Z_ACCESSOR); }
-    @Override public double tumblingBlocks$getMass()   { return tumblingBlocks$mass; }
+    @Override public float vsKinematics$getRotX() { return this.entityData.get(ROTATION_X_ACCESSOR); }
+    @Override public float vsKinematics$getRotY() { return this.entityData.get(ROTATION_Y_ACCESSOR); }
+    @Override public float vsKinematics$getRotZ() { return this.entityData.get(ROTATION_Z_ACCESSOR); }
 
     @Override
-    public void tumblingBlocks$onSetLevelCallback(boolean leavingWorld) {
+    public void vsKinematics$onSetLevelCallback(boolean leavingWorld) {
         if (this.level() == null || this.level().isClientSide()) return;
 
         ServerLevel serverLevel = (ServerLevel) this.level();
 
-        if (!leavingWorld && tumblingBlocks$physicsEntityServer == null && blockState != null) {
-            tumblingBlocks$createPhysicsEntity(serverLevel);
-        } else if (leavingWorld && tumblingBlocks$physicsEntityData != null) {
+        if (!leavingWorld && vsKinematics$physicsEntityServer == null && blockState != null && VSKinematicsConfig.fallingBlockPhysicsEnabled) {
+            vsKinematics$createPhysicsEntity(serverLevel);
+        } else if (leavingWorld && vsKinematics$physicsEntityData != null) {
             try {
                 VsiServerShipWorld shipWorld = VSGameUtilsKt.getShipObjectWorld(serverLevel);
-                shipWorld.deletePhysicsEntity(tumblingBlocks$physicsEntityData.getShipId());
+                shipWorld.deletePhysicsEntity(vsKinematics$physicsEntityData.getShipId());
             } catch (Exception e) {
                 // Ignore: world may already be unloading
             }
-            tumblingBlocks$physicsEntityServer = null;
-            tumblingBlocks$physicsEntityData   = null;
+            vsKinematics$physicsEntityServer = null;
+            vsKinematics$physicsEntityData   = null;
             this.entityData.set(SHIP_ID_ACCESSOR, "");
         }
     }
 
     @Inject(at = @At("TAIL"), method = "defineSynchedData")
-    private void tumblingBlocks$defineSynchedData(CallbackInfo ci) {
+    private void vsKinematics$defineSynchedData(CallbackInfo ci) {
         this.entityData.define(SHIP_ID_ACCESSOR, "");
         this.entityData.define(ROTATION_X_ACCESSOR, 0.0f);
         this.entityData.define(ROTATION_Y_ACCESSOR, 0.0f);
@@ -190,7 +184,8 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     }
 
     @Inject(at = @At("HEAD"), method = "tick", cancellable = true)
-    private void tumblingBlocks$onTick(CallbackInfo ci) {
+    private void vsKinematics$onTick(CallbackInfo ci) {
+        if (!VSKinematicsConfig.fallingBlockPhysicsEnabled) return;
         // Tick 0: let vanilla run so it removes the source block from the world.
         if (this.time == 0) return;
 
@@ -200,12 +195,12 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             this.xo = this.getX();
             this.yo = this.getY();
             this.zo = this.getZ();
-            tumblingBlocks$tickLerp();
+            vsKinematics$tickLerp();
             ci.cancel();
             return;
         }
 
-        if (tumblingBlocks$physicsEntityServer == null) {
+        if (vsKinematics$physicsEntityServer == null) {
             ci.cancel();
             return;
         }
@@ -218,9 +213,9 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         // Advance lifetime counter — vanilla does this at the top of its tick, but we cancel it.
         this.time++;
 
-        var transform = tumblingBlocks$physicsEntityServer.getShipTransform();
+        var transform = vsKinematics$physicsEntityServer.getShipTransform();
         var pos = transform.getPosition();
-        this.setPos(pos.x(), pos.y() - tumblingBlocks$boxHalfY, pos.z());
+        this.setPos(pos.x(), pos.y() - vsKinematics$boxHalfY, pos.z());
 
         // Discard if fallen below the world.
         if (this.getY() < this.level().getMinBuildHeight()) {
@@ -241,13 +236,13 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             // When moving faster than 1 block/tick, raycast from the previous position to
             // catch water sources the entity passed through without stopping on, matching
             // vanilla FallingBlockEntity. VS2 intercepts level.clip() so ship water is covered.
-            if (!inWater && !Double.isNaN(tumblingBlocks$lastY)) {
-                double mdx = pos.x() - tumblingBlocks$lastX;
-                double mdy = pos.y() - tumblingBlocks$lastY;
-                double mdz = pos.z() - tumblingBlocks$lastZ;
+            if (!inWater && !Double.isNaN(vsKinematics$lastY)) {
+                double mdx = pos.x() - vsKinematics$lastX;
+                double mdy = pos.y() - vsKinematics$lastY;
+                double mdz = pos.z() - vsKinematics$lastZ;
                 if (mdx*mdx + mdy*mdy + mdz*mdz > 1.0) {
-                    Vec3 from = new Vec3(tumblingBlocks$lastX, tumblingBlocks$lastY - tumblingBlocks$boxHalfY, tumblingBlocks$lastZ);
-                    Vec3 to   = new Vec3(pos.x(), pos.y() - tumblingBlocks$boxHalfY, pos.z());
+                    Vec3 from = new Vec3(vsKinematics$lastX, vsKinematics$lastY - vsKinematics$boxHalfY, vsKinematics$lastZ);
+                    Vec3 to   = new Vec3(pos.x(), pos.y() - vsKinematics$boxHalfY, pos.z());
                     var hit = sl.clip(new ClipContext(from, to,
                         ClipContext.Block.COLLIDER, ClipContext.Fluid.SOURCE_ONLY, (Entity)(Object)this));
                     if (hit.getType() != HitResult.Type.MISS
@@ -259,56 +254,56 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             }
 
             if (inWater) {
-                sl.setBlock(blockPos, powderBlock.concrete.defaultBlockState(), 3);
+                sl.setBlock(blockPos, powderBlock.concrete, 3);
                 this.discard();
                 ci.cancel();
                 return;
             }
         }
 
-        TumblingPhysicsUtils.updateBubbleColumnState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
-        TumblingPhysicsUtils.updateWaterFlowState((ServerLevel) this.level(), this.blockPosition(), tumblingBlocks$bubbleListener);
+        VSKinematicsPhysicsUtils.updateBubbleColumnState((ServerLevel) this.level(), this.blockPosition(), vsKinematics$bubbleListener);
+        VSKinematicsPhysicsUtils.updateWaterFlowState((ServerLevel) this.level(), this.blockPosition(), vsKinematics$bubbleListener);
 
         // Apply block-inside side effects (fire from magma, portal detection, etc.) but
         // suppress velocity forwarding — bubble column force is handled by the listener.
-        tumblingBlocks$suppressVelocityForce = true;
+        vsKinematics$suppressVelocityForce = true;
         tryCheckInsideBlocks();
-        tumblingBlocks$suppressVelocityForce = false;
+        vsKinematics$suppressVelocityForce = false;
 
-        tumblingBlocks$maybeCauseFallDamage((ServerLevel) this.level());
+        vsKinematics$maybeCauseFallDamage((ServerLevel) this.level());
 
-        double dx = Math.abs(pos.x() - tumblingBlocks$lastX);
-        double dy = Math.abs(pos.y() - tumblingBlocks$lastY);
-        double dz = Math.abs(pos.z() - tumblingBlocks$lastZ);
+        double dx = Math.abs(pos.x() - vsKinematics$lastX);
+        double dy = Math.abs(pos.y() - vsKinematics$lastY);
+        double dz = Math.abs(pos.z() - vsKinematics$lastZ);
 
-        if (!Double.isNaN(tumblingBlocks$lastY) && dx + dy + dz < 0.005) {
-            tumblingBlocks$stationaryTicks++;
+        if (!Double.isNaN(vsKinematics$lastY) && dx + dy + dz < 0.005) {
+            vsKinematics$stationaryTicks++;
         } else {
-            tumblingBlocks$stationaryTicks = 0;
+            vsKinematics$stationaryTicks = 0;
         }
 
-        tumblingBlocks$lastX = pos.x();
-        tumblingBlocks$lastY = pos.y();
-        tumblingBlocks$lastZ = pos.z();
+        vsKinematics$lastX = pos.x();
+        vsKinematics$lastY = pos.y();
+        vsKinematics$lastZ = pos.z();
 
         // Only sync rotation while moving — stationary entities don't need per-tick rotation packets.
-        if (tumblingBlocks$stationaryTicks == 0) {
+        if (vsKinematics$stationaryTicks == 0) {
             var q = transform.getRotation();
             this.entityData.set(ROTATION_X_ACCESSOR, (float) q.x());
             this.entityData.set(ROTATION_Y_ACCESSOR, (float) q.y());
             this.entityData.set(ROTATION_Z_ACCESSOR, (float) q.z());
         }
 
-        if (tumblingBlocks$stationaryTicks >= 10 || tumblingBlocks$bubbleListener.physicsTicks > SETTLE_PHYSICS_TICKS) {
-            tumblingBlocks$landOrDiscard((ServerLevel) this.level());
+        if (vsKinematics$stationaryTicks >= 10 || vsKinematics$bubbleListener.physicsTicks.get() > SETTLE_PHYSICS_TICKS) {
+            vsKinematics$landOrDiscard((ServerLevel) this.level());
         }
 
         ci.cancel();
     }
 
     @Unique
-    private void tumblingBlocks$maybeCauseFallDamage(ServerLevel level) {
-        float speed = (float) tumblingBlocks$physicsEntityServer.getLinearVelocity().length();
+    private void vsKinematics$maybeCauseFallDamage(ServerLevel level) {
+        float speed = (float) vsKinematics$physicsEntityServer.getLinearVelocity().length();
         // Skip damage when nearly stationary to avoid harassing entities the block has settled near.
         if (speed < 1.0f) return;
         Entity self = this;
@@ -326,14 +321,14 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             DamageSource source = blockState.getBlock() instanceof Fallable fallable
                 ? fallable.getFallDamageSource(self)
                 : level.damageSources().fallingBlock(self);
-            float scalar = blockState.is(BlockTags.ANVIL) ? TumblingBlocksConfig.anvilDamageScalar : 1.0f;
+            float scalar = blockState.is(BlockTags.ANVIL) ? VSKinematicsConfig.anvilDamageScalar : 1.0f;
             float damage = Math.min(speed * fallDamagePerDistance * scalar, fallDamageMax);
             for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
                 entity.hurt(source, damage);
             }
-        } else if (TumblingBlocksConfig.fallingBlockDamageEnabled) {
+        } else if (VSKinematicsConfig.fallingBlockDamageEnabled) {
             // Scale by mass relative to the VS2 default (100 kg) so heavier blocks hit harder.
-            float damage = Math.min((float) (tumblingBlocks$mass / 100.0 * speed * 0.5), 40.0f);
+            float damage = Math.min((float) (vsKinematics$mass / 100.0 * speed * 0.5), 40.0f);
             for (Entity entity : level.getEntities(self, self.getBoundingBox())) {
                 entity.hurt(level.damageSources().fallingBlock(self), damage);
             }
@@ -341,70 +336,70 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     }
 
     @Unique
-    private void tumblingBlocks$tickLerp() {
+    private void vsKinematics$tickLerp() {
         // Primary path: VS2 sends UDP_PHYS_ENTITY_TRANSFORM every other physics frame.
         // FallingBlockEntity's updateInterval=20 means vanilla packets only arrive once
         // per second; the VS2 client render transform is far more current.
-        var vsTransform = TumblingPhysicsUtils.getClientRenderTransform(tumblingBlocks$getPhysicsShipId());
+        var vsTransform = VSKinematicsPhysicsUtils.getClientRenderTransform(vsKinematics$getPhysicsShipId());
         if (vsTransform != null) {
             var pos = vsTransform.getPosition();
-            tumblingBlocks$ownSetPos = true;
+            vsKinematics$ownSetPos = true;
             try {
-                setPos(pos.x(), pos.y() - tumblingBlocks$boxHalfY, pos.z());
+                setPos(pos.x(), pos.y() - vsKinematics$boxHalfY, pos.z());
             } finally {
-                tumblingBlocks$ownSetPos = false;
+                vsKinematics$ownSetPos = false;
             }
-            tumblingBlocks$lerpSteps = 0;
+            vsKinematics$lerpSteps = 0;
             return;
         }
         // Fallback: lerp toward the last lerpTo target (20-tick vanilla/VS2 packet cadence).
-        if (tumblingBlocks$lerpSteps <= 0 || tumblingBlocks$lerpTarget == null) return;
-        tumblingBlocks$ownSetPos = true;
+        if (vsKinematics$lerpSteps <= 0 || vsKinematics$lerpTarget == null) return;
+        vsKinematics$ownSetPos = true;
         try {
-            if (tumblingBlocks$lerpSteps == 1) {
-                setPos(tumblingBlocks$lerpTarget.x, tumblingBlocks$lerpTarget.y, tumblingBlocks$lerpTarget.z);
-                tumblingBlocks$lerpSteps = 0;
+            if (vsKinematics$lerpSteps == 1) {
+                setPos(vsKinematics$lerpTarget.x, vsKinematics$lerpTarget.y, vsKinematics$lerpTarget.z);
+                vsKinematics$lerpSteps = 0;
                 return;
             }
-            double x = getX() + (tumblingBlocks$lerpTarget.x - getX()) / tumblingBlocks$lerpSteps;
-            double y = getY() + (tumblingBlocks$lerpTarget.y - getY()) / tumblingBlocks$lerpSteps;
-            double z = getZ() + (tumblingBlocks$lerpTarget.z - getZ()) / tumblingBlocks$lerpSteps;
-            --tumblingBlocks$lerpSteps;
+            double x = getX() + (vsKinematics$lerpTarget.x - getX()) / vsKinematics$lerpSteps;
+            double y = getY() + (vsKinematics$lerpTarget.y - getY()) / vsKinematics$lerpSteps;
+            double z = getZ() + (vsKinematics$lerpTarget.z - getZ()) / vsKinematics$lerpSteps;
+            --vsKinematics$lerpSteps;
             setPos(x, y, z);
         } finally {
-            tumblingBlocks$ownSetPos = false;
+            vsKinematics$ownSetPos = false;
         }
     }
 
 
     @Override
-    public void tumblingBlocks$onVanillaSetDeltaMovement(double x, double y, double z) {
-        if (tumblingBlocks$suppressVelocityForce) return;
+    public void vsKinematics$onVanillaSetDeltaMovement(double x, double y, double z) {
+        if (vsKinematics$suppressVelocityForce) return;
 
-        double dx = x - tumblingBlocks$phantomDx;
-        double dy = y - tumblingBlocks$phantomDy;
-        double dz = z - tumblingBlocks$phantomDz;
-        tumblingBlocks$phantomDx = x;
-        tumblingBlocks$phantomDy = y;
-        tumblingBlocks$phantomDz = z;
+        double dx = x - vsKinematics$phantomDx;
+        double dy = y - vsKinematics$phantomDy;
+        double dz = z - vsKinematics$phantomDz;
+        vsKinematics$phantomDx = x;
+        vsKinematics$phantomDy = y;
+        vsKinematics$phantomDz = z;
 
         // Threshold: 0.003 blocks²/tick² ≈ 0.055 blocks/tick total magnitude.
         // Passes bubble column increments (+0.06/tick = 0.0036) and explosion impulses,
         // while filtering pure zero-deltas (same repeated call) and sub-gravity noise.
         if (dx*dx + dy*dy + dz*dz < 0.003) return;
-        if (tumblingBlocks$physicsEntityServer == null) return;
+        if (vsKinematics$physicsEntityServer == null) return;
 
         // Increment shipTeleportId so the next physics frame doesn't overwrite this velocity.
-        org.joml.Vector3dc vel = tumblingBlocks$physicsEntityServer.getLinearVelocity();
-        tumblingBlocks$physicsEntityServer.setLinearVelocity(
+        org.joml.Vector3dc vel = vsKinematics$physicsEntityServer.getLinearVelocity();
+        vsKinematics$physicsEntityServer.setLinearVelocity(
             new Vector3d(vel.x() + dx * 20.0, vel.y() + dy * 20.0, vel.z() + dz * 20.0));
-        tumblingBlocks$physicsEntityServer.setShipTeleportId(
-            tumblingBlocks$physicsEntityServer.getShipTeleportId() + 1);
-        tumblingBlocks$physicsEntityServer.setNeedsUpdating(true);
+        vsKinematics$physicsEntityServer.setShipTeleportId(
+            vsKinematics$physicsEntityServer.getShipTeleportId() + 1);
+        vsKinematics$physicsEntityServer.setNeedsUpdating(true);
     }
 
     @Unique
-    private void tumblingBlocks$createPhysicsEntity(ServerLevel level) {
+    private void vsKinematics$createPhysicsEntity(ServerLevel level) {
         try {
             VsiServerShipWorld shipWorld = VSGameUtilsKt.getShipObjectWorld(level);
             String dimId = VSGameUtilsKt.getDimensionId(level);
@@ -416,13 +411,13 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             double ly = Math.max(aabb.getYsize(), 0.1);
             double lz = Math.max(aabb.getZsize(), 0.1);
             double hx = lx / 2.0, hy = ly / 2.0, hz = lz / 2.0;
-            tumblingBlocks$boxHalfY = hy;
+            vsKinematics$boxHalfY = hy;
 
             // Mass: BlockStateInfo uses the full provider registry (datapacks + defaults).
             // Friction/elasticity: no public per-block API in VS2; use the config defaults.
             kotlin.Pair<Double, ?> massInfo = BlockStateInfo.INSTANCE.get(blockState);
             double mass            = (massInfo != null) ? massInfo.getFirst() : VSGameConfig.SERVER.getDefaultBlockMass();
-            tumblingBlocks$mass = mass;
+            vsKinematics$mass = mass;
             double dynamicFriction = VSGameConfig.SERVER.getDefaultBlockFriction();
             double staticFriction  = Math.min(1.0, dynamicFriction * 1.2);
             double restitution     = VSGameConfig.SERVER.getDefaultBlockElasticity();
@@ -459,7 +454,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
                 new Vector3d(), mass, new Matrix3d(ixx, 0, 0, 0, iyy, 0, 0, 0, izz));
             var collisionShape = new VSBoxCollisionShapeData(hx - 0.001, hy - 0.001, hz - 0.001);
 
-            tumblingBlocks$physicsEntityData = new PhysicsEntityData(
+            vsKinematics$physicsEntityData = new PhysicsEntityData(
                 shipId, transform, inertiaData,
                 new Vector3d(), new Vector3d(),
                 collisionShape,
@@ -467,15 +462,15 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
                 staticFriction, dynamicFriction, restitution, false
             );
 
-            tumblingBlocks$physicsEntityServer =
-                shipWorld.createPhysicsEntity(tumblingBlocks$physicsEntityData, dimId);
+            vsKinematics$physicsEntityServer =
+                shipWorld.createPhysicsEntity(vsKinematics$physicsEntityData, dimId);
 
-            tumblingBlocks$bubbleListener = new BubbleColumnListener();
-            tumblingBlocks$physicsEntityServer.getPhysicsListeners().add(tumblingBlocks$bubbleListener);
+            vsKinematics$bubbleListener = new BubbleColumnListener();
+            vsKinematics$physicsEntityServer.getPhysicsListeners().add(vsKinematics$bubbleListener);
 
             // Snap entity position and rotation to physics initial state so the spawn packet
             // carries the correct values and there is no one-tick visual blip.
-            var initTransform = tumblingBlocks$physicsEntityServer.getShipTransform();
+            var initTransform = vsKinematics$physicsEntityServer.getShipTransform();
             var initPos = initTransform.getPosition();
             this.setPos(initPos.x(), initPos.y() - hy, initPos.z());
             var initRot = initTransform.getRotation();
@@ -486,17 +481,17 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             this.entityData.set(SHIP_ID_ACCESSOR, String.valueOf(shipId));
         } catch (Exception e) {
             LOGGER.warn("Failed to create physics entity for falling block {}: {}", blockState, e.getMessage());
-            tumblingBlocks$physicsEntityData = null;
+            vsKinematics$physicsEntityData = null;
         }
     }
 
     @Unique
-    private void tumblingBlocks$landOrDiscard(ServerLevel level) {
+    private void vsKinematics$landOrDiscard(ServerLevel level) {
         Block block = blockState.getBlock();
 
         // Degrade anvil state on landing impact, matching vanilla causeFallDamage behavior.
         if (blockState.is(BlockTags.ANVIL)) {
-            float speed = (float) tumblingBlocks$physicsEntityServer.getLinearVelocity().length();
+            float speed = (float) vsKinematics$physicsEntityServer.getLinearVelocity().length();
             if (speed >= 1.0f) {
                 BlockState degraded = AnvilBlock.damage(blockState);
                 if (degraded == null) {
@@ -508,7 +503,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             }
         }
 
-        Vector3d entityCenter = new Vector3d(this.getX(), this.getY() + tumblingBlocks$boxHalfY, this.getZ());
+        Vector3d entityCenter = new Vector3d(this.getX(), this.getY() + vsKinematics$boxHalfY, this.getZ());
         BlockPos physicsCenter = BlockPos.containing(entityCenter.x, entityCenter.y, entityCenter.z);
 
         if (cancelDrop) {
@@ -552,14 +547,14 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
             BlockPos pos   = positions.get(i);
             Ship     owner = owners.get(i);
 
-            if (tumblingBlocks$worldDistSqr(pos, owner, entityCenter) > 0.5625) continue; // 0.75² blocks
+            if (vsKinematics$worldDistSqr(pos, owner, entityCenter) > 0.5625) continue; // 0.75² blocks
             // Use the contextual canBeReplaced to match vanilla (e.g. slabs, snow respect direction).
             if (!level.getBlockState(pos).canBeReplaced(
                     new DirectionalPlaceContext(level, pos, Direction.DOWN, ItemStack.EMPTY, Direction.UP))) continue;
             if (!blockState.canSurvive(level, pos)) continue;
-            if (owner == null && tumblingBlocks$isOccupiedByShip(level, nearbyShips, pos)) continue;
+            if (owner == null && vsKinematics$isOccupiedByShip(level, nearbyShips, pos)) continue;
 
-            tiers[i] = tumblingBlocks$supportTier(level, pos, owner, nearbyShips);
+            tiers[i] = vsKinematics$supportTier(level, pos, owner, nearbyShips);
         }
 
         BlockPos bestPos  = null;
@@ -568,7 +563,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
 
         for (int i = 0; i < n; i++) {
             if (tiers[i] == Integer.MAX_VALUE) continue;
-            double dist = tumblingBlocks$worldDistSqr(positions.get(i), owners.get(i), entityCenter);
+            double dist = vsKinematics$worldDistSqr(positions.get(i), owners.get(i), entityCenter);
             if (tiers[i] < bestTier || (tiers[i] == bestTier && dist < bestDist)) {
                 bestTier = tiers[i];
                 bestDist = dist;
@@ -618,13 +613,13 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     }
 
     @Unique
-    private int tumblingBlocks$supportTier(ServerLevel level, BlockPos pos, @Nullable Ship owner, List<Ship> nearbyShips) {
+    private int vsKinematics$supportTier(ServerLevel level, BlockPos pos, @Nullable Ship owner, List<Ship> nearbyShips) {
         boolean isShipCandidate = (owner != null);
 
         boolean shipBelow = false;
         List<Ship> belowShips = isShipCandidate ? List.of(owner) : nearbyShips;
         for (Ship ship : belowShips) {
-            if (!FallingBlock.isFree(level.getBlockState(tumblingBlocks$toShipLocal(pos, owner, ship).below()))) {
+            if (!FallingBlock.isFree(level.getBlockState(vsKinematics$toShipLocal(pos, owner, ship).below()))) {
                 shipBelow = true;
                 break;
             }
@@ -634,13 +629,13 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
         // Without it, the settled block would float unsupported in ship space.
         if (isShipCandidate) return shipBelow ? 1 : Integer.MAX_VALUE;
 
-        boolean worldBelow = !FallingBlock.isFree(level.getBlockState(tumblingBlocks$worldEquiv(pos, owner).below()));
+        boolean worldBelow = !FallingBlock.isFree(level.getBlockState(vsKinematics$worldEquiv(pos, owner).below()));
 
         return worldBelow ? 2 : Integer.MAX_VALUE;
     }
 
     @Unique
-    private static BlockPos tumblingBlocks$worldEquiv(BlockPos pos, @Nullable Ship owner) {
+    private static BlockPos vsKinematics$worldEquiv(BlockPos pos, @Nullable Ship owner) {
         if (owner == null) return pos;
         Vector3d wc = new Vector3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         owner.getShipToWorld().transformPosition(wc);
@@ -648,7 +643,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     }
 
     @Unique
-    private static BlockPos tumblingBlocks$toShipLocal(BlockPos pos, @Nullable Ship owner, Ship ship) {
+    private static BlockPos vsKinematics$toShipLocal(BlockPos pos, @Nullable Ship owner, Ship ship) {
         if (owner == ship) return pos;
         Vector3d sc = new Vector3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         if (owner != null) owner.getShipToWorld().transformPosition(sc); // ship-local → world first
@@ -657,7 +652,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     }
 
     @Unique
-    private static double tumblingBlocks$worldDistSqr(BlockPos pos, @Nullable Ship owner, Vector3d ref) {
+    private static double vsKinematics$worldDistSqr(BlockPos pos, @Nullable Ship owner, Vector3d ref) {
         Vector3d wc = new Vector3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         if (owner != null) owner.getShipToWorld().transformPosition(wc);
         double dx = wc.x - ref.x, dy = wc.y - ref.y, dz = wc.z - ref.z;
@@ -665,7 +660,7 @@ public abstract class FallingBlockEntityMixin extends Entity implements Tumbling
     }
 
     @Unique
-    private static boolean tumblingBlocks$isOccupiedByShip(ServerLevel level, List<Ship> ships, BlockPos worldPos) {
+    private static boolean vsKinematics$isOccupiedByShip(ServerLevel level, List<Ship> ships, BlockPos worldPos) {
         Vector3d shipCoord = new Vector3d();
         for (Ship ship : ships) {
             shipCoord.set(worldPos.getX() + 0.5, worldPos.getY() + 0.5, worldPos.getZ() + 0.5);

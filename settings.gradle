@@ -33,4 +33,4 @@ include("common")
 include("fabric")
 include("forge")
 
-rootProject.name = "tumblingblocks"
+rootProject.name = "vskinematics"

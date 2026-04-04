@@ -1,4 +1,4 @@
-package org.shipwrights.tumblingblocks;
+package org.shipwrights.vskinematics;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -10,24 +10,24 @@ import org.valkyrienskies.core.internal.world.VsiClientShipWorld;
 import org.valkyrienskies.mod.common.IShipObjectWorldClientProvider;
 
 @Environment(EnvType.CLIENT)
-public final class TumblingRenderHelper {
+public final class VSKinematicsRenderHelper {
 
-    private TumblingRenderHelper() {}
+    private VSKinematicsRenderHelper() {}
 
-    public static Quaternionf getPhysicsRenderRotation(TumblingPhysicsEntity physicsEntity) {
-        VsiClientShipWorld clientWorld = (VsiClientShipWorld)
+    public static Quaternionf getPhysicsRenderRotation(VSKinematicsPhysicsEntity physicsEntity) {
+        VsiClientShipWorld clientWorld =
             ((IShipObjectWorldClientProvider) Minecraft.getInstance()).getShipObjectWorld();
         if (clientWorld != null) {
-            long shipId = physicsEntity.tumblingBlocks$getPhysicsShipId();
+            long shipId = physicsEntity.vsKinematics$getPhysicsShipId();
             ShipTransform transform = clientWorld.getPhysEntityClientRenderTransform(shipId);
             if (transform != null) {
                 Quaterniondc q = transform.getShipToWorldRotation();
                 return new Quaternionf((float) q.x(), (float) q.y(), (float) q.z(), (float) q.w());
             }
         }
-        float qx = physicsEntity.tumblingBlocks$getRotX();
-        float qy = physicsEntity.tumblingBlocks$getRotY();
-        float qz = physicsEntity.tumblingBlocks$getRotZ();
+        float qx = physicsEntity.vsKinematics$getRotX();
+        float qy = physicsEntity.vsKinematics$getRotY();
+        float qz = physicsEntity.vsKinematics$getRotZ();
         float qw = (float) Math.sqrt(Math.max(0.0f, 1.0f - qx * qx - qy * qy - qz * qz));
         return new Quaternionf(qx, qy, qz, qw);
     }

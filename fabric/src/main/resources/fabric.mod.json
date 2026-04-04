@@ -11,22 +11,26 @@
     "homepage": "${homepage}",
     "sources": "${sources}"
   },
+  "icon": "assets/vs_kinematics/icon.png",
   "license": "${mod_license}",
   "environment": "*",
   "entrypoints": {
     "main": [
       {
-        "value": "org.shipwrights.tumblingblocks.fabric.TumblingBlocksModFabric"
+        "value": "org.shipwrights.vskinematics.fabric.VSKinematicsModFabric"
       }
     ],
     "client": [
       {
-        "value": "org.shipwrights.tumblingblocks.fabric.TumblingBlocksModFabric${'$'}Client"
+        "value": "org.shipwrights.vskinematics.fabric.VSKinematicsModFabric${'$'}Client"
       }
     ],
+    "modmenu": [
+      "org.shipwrights.vskinematics.fabric.VSKinematicsModMenuPlugin"
+    ]
   },
   "mixins": [
-    "tumblingblocks-common.mixins.json"
+    "vs_kinematics-common.mixins.json"
   ],
   "depends": {
     "minecraft": "${minecraft_version}",

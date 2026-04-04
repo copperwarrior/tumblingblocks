@@ -1,6 +1,6 @@
-package org.shipwrights.tumblingblocks.mixin;
+package org.shipwrights.vskinematics.mixin;
 
-import org.shipwrights.tumblingblocks.TumblingPhysicsEntity;
+import org.shipwrights.vskinematics.VSKinematicsPhysicsEntity;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.entity.EntityInLevelCallback;
@@ -20,10 +20,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class EntityMixin {
 
     @Inject(at = @At("TAIL"), method = "setLevelCallback")
-    private void tumblingBlocks$onSetLevelCallback(EntityInLevelCallback callback, CallbackInfo ci) {
-        if (!(this instanceof TumblingPhysicsEntity physicsEntity)) return;
+    private void vsKinematics$onSetLevelCallback(EntityInLevelCallback callback, CallbackInfo ci) {
+        if (!(this instanceof VSKinematicsPhysicsEntity physicsEntity)) return;
         boolean leavingWorld = callback == null || callback == EntityInLevelCallback.NULL;
-        physicsEntity.tumblingBlocks$onSetLevelCallback(leavingWorld);
+        physicsEntity.vsKinematics$onSetLevelCallback(leavingWorld);
     }
 
     // Cancels vanilla lerpTo so its lerpSteps / xOld logic doesn't fight ours.
@@ -32,12 +32,12 @@ public abstract class EntityMixin {
         method = "lerpTo(DDDFFIZ)V",
         cancellable = true
     )
-    private void tumblingBlocks$onLerpTo(double x, double y, double z,
+    private void vsKinematics$onLerpTo(double x, double y, double z,
                                           float yRot, float xRot, int steps,
                                           boolean teleport, CallbackInfo ci) {
-        if (!(this instanceof TumblingPhysicsEntity physicsEntity)) return;
-        if (!physicsEntity.tumblingBlocks$isPhysicsActive()) return;
-        physicsEntity.tumblingBlocks$onLerpTo(x, y, z);
+        if (!(this instanceof VSKinematicsPhysicsEntity physicsEntity)) return;
+        if (!physicsEntity.vsKinematics$isPhysicsActive()) return;
+        physicsEntity.vsKinematics$onLerpTo(x, y, z);
         ci.cancel();
     }
 
@@ -51,16 +51,16 @@ public abstract class EntityMixin {
      * directly, bypassing our lerpTo intercept.
      *
      * By cancelling all external setPos calls (passing through only our own tickLerp calls via
-     * tumblingBlocks$isOwnSetPos()), the client position is driven exclusively by lerpTo, which
+     * vsKinematics$isOwnSetPos()), the client position is driven exclusively by lerpTo, which
      * our intercept already routes smoothly to the physics position.
      */
     @Inject(at = @At("HEAD"), method = "setPos(DDD)V", cancellable = true)
-    private void tumblingBlocks$onSetPos(double x, double y, double z, CallbackInfo ci) {
-        if (!(this instanceof TumblingPhysicsEntity physicsEntity)) return;
-        if (!physicsEntity.tumblingBlocks$isPhysicsActive()) return;
+    private void vsKinematics$onSetPos(double x, double y, double z, CallbackInfo ci) {
+        if (!(this instanceof VSKinematicsPhysicsEntity physicsEntity)) return;
+        if (!physicsEntity.vsKinematics$isPhysicsActive()) return;
         Entity self = (Entity)(Object)this;
         if (!self.level().isClientSide()) return;
-        if (physicsEntity.tumblingBlocks$isOwnSetPos()) return;
+        if (physicsEntity.vsKinematics$isOwnSetPos()) return;
         ci.cancel();
     }
 
@@ -70,9 +70,9 @@ public abstract class EntityMixin {
         method = "move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V",
         cancellable = true
     )
-    private void tumblingBlocks$onMove(MoverType moverType, Vec3 movement, CallbackInfo ci) {
-        if (!(this instanceof TumblingPhysicsEntity physicsEntity)) return;
-        if (physicsEntity.tumblingBlocks$isPhysicsActive()) {
+    private void vsKinematics$onMove(MoverType moverType, Vec3 movement, CallbackInfo ci) {
+        if (!(this instanceof VSKinematicsPhysicsEntity physicsEntity)) return;
+        if (physicsEntity.vsKinematics$isPhysicsActive()) {
             ci.cancel();
         }
     }
@@ -81,16 +81,16 @@ public abstract class EntityMixin {
     // Server: do NOT cancel — let deltaMovement accumulate so incremental forces (e.g. bubble
     // columns add +0.06/tick by reading getDeltaMovement()) work correctly.
     @Inject(at = @At("HEAD"), method = "setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V", cancellable = true)
-    private void tumblingBlocks$onSetDeltaMovement(Vec3 deltaMovement, CallbackInfo ci) {
-        if (!(this instanceof TumblingPhysicsEntity physicsEntity)) return;
-        if (!physicsEntity.tumblingBlocks$isPhysicsActive()) return;
+    private void vsKinematics$onSetDeltaMovement(Vec3 deltaMovement, CallbackInfo ci) {
+        if (!(this instanceof VSKinematicsPhysicsEntity physicsEntity)) return;
+        if (!physicsEntity.vsKinematics$isPhysicsActive()) return;
         Entity self = (Entity)(Object)this;
         if (self.level().isClientSide()) {
             ci.cancel();
             return;
         }
         // Server: let vanilla update entity.deltaMovement (no cancel), but also push to VS2.
-        physicsEntity.tumblingBlocks$onVanillaSetDeltaMovement(
+        physicsEntity.vsKinematics$onVanillaSetDeltaMovement(
             deltaMovement.x(), deltaMovement.y(), deltaMovement.z());
     }
 }
